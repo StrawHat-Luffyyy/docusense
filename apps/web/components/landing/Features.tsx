@@ -7,7 +7,6 @@ import {
   FileText,
   CheckCircle2,
   FileSearch,
-  ArrowRight,
   UploadCloud,
   Cpu,
   Layers,
@@ -172,8 +171,8 @@ export function Features() {
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
                 style={{ animationDelay: "2.0s" }}
               >
-                <span className="text-indigo-400 w-24">query:</span> "incident
-                response procedure"
+                <span className="text-indigo-400 w-24">query:</span>{" "}
+                &quot;incident response procedure&quot;
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
@@ -402,10 +401,10 @@ export function Features() {
                       <div className="w-3/4 h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
 
                       <div className="bg-indigo-50 dark:bg-indigo-500/10 border-l-2 border-indigo-500 pl-2 py-1 my-2 text-zinc-900 dark:text-zinc-300">
-                        "In the event of a catastrophic failure, the incident
-                        response procedure dictates a full restoration from the
-                        last known good backup within 4 hours to minimize
-                        customer impact."
+                        &quot;In the event of a catastrophic failure, the
+                        incident response procedure dictates a full restoration
+                        from the last known good backup within 4 hours to
+                        minimize customer impact.&quot;
                       </div>
 
                       <div className="w-5/6 h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>

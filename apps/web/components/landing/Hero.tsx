@@ -1,12 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
   Database,
   Search,
   FileText,
   Lock,
-  FileOutput,
   CheckCircle2,
   ChevronRight,
   FileSearch,
@@ -177,8 +175,9 @@ export function Hero() {
                               </span>
                             </div>
                             <div className="text-[10px] text-zinc-500 line-clamp-2">
-                              "Administrative systems must enforce multi-factor
-                              authentication (MFA) across all regions..."
+                              &quot;Administrative systems must enforce
+                              multi-factor authentication (MFA) across all
+                              regions...&quot;
                             </div>
                           </div>
                           <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50">
@@ -191,8 +190,8 @@ export function Hero() {
                               </span>
                             </div>
                             <div className="text-[10px] text-zinc-500 line-clamp-2">
-                              "Access reviews for production services will move
-                              to a quarterly schedule starting Q3..."
+                              &quot;Access reviews for production services will
+                              move to a quarterly schedule starting Q3...&quot;
                             </div>
                           </div>
                         </div>
@@ -282,10 +281,10 @@ export function Hero() {
 
                       <div className="bg-indigo-50/50 dark:bg-indigo-500/10 border-l-2 border-indigo-500 -ml-6 pl-5 py-2 pr-2 my-4">
                         <p className="text-[10px] text-zinc-900 dark:text-zinc-300 leading-relaxed font-serif">
-                          "Administrative systems must enforce multi-factor
+                          &quot;Administrative systems must enforce multi-factor
                           authentication (MFA) across all regions by the end of
                           Q3 to comply with the updated internal security policy
-                          framework."
+                          framework.&quot;
                         </p>
                       </div>
 
@@ -308,7 +307,7 @@ export function Hero() {
 }
 
 // Temporary icon stub since Users isn't imported from lucide-react in the original imports
-function Users(props: any) {
+function Users(props: React.SVGProps<SVGSVGElement>) {
   return (
     <svg
       {...props}

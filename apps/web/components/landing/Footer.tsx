@@ -15,7 +15,8 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400 max-w-xs">
-              Search, reason over, and verify your organization's knowledge.
+              Search, reason over, and verify your organization&apos;s
+              knowledge.
             </p>
           </div>
 
