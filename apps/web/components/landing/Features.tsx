@@ -418,6 +418,80 @@ export function Features() {
         </div>
       </div>
 
+      {/* Document Explorer Section */}
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10 pt-32 pb-16">
+        <div className="mx-auto max-w-2xl text-center mb-16">
+          <h2 className="text-sm font-semibold tracking-widest uppercase text-zinc-500 dark:text-zinc-400">
+            Document Explorer
+          </h2>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-900 dark:text-white">
+            See the evidence behind every answer
+          </p>
+        </div>
+
+        <div className="max-w-5xl mx-auto bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden flex flex-col md:flex-row min-h-[500px]">
+          {/* Left: Document List */}
+          <div className="w-full md:w-80 border-b md:border-b-0 md:border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 flex flex-col">
+            <div className="p-4 border-b border-zinc-200 dark:border-zinc-800">
+              <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                Source Documents
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+              {[
+                "Q3 Security Guidelines.pdf",
+                "Incident Response Runbook.pdf",
+                "Infrastructure Handbook.pdf",
+                "Access Control Policy.pdf",
+              ].map((doc, idx) => (
+                <button
+                  key={idx}
+                  className={`w-full text-left px-3 py-2.5 rounded-lg flex items-center gap-3 text-sm transition-colors ${
+                    idx === 0
+                      ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-medium"
+                      : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/50"
+                  }`}
+                >
+                  <FileText
+                    className={`w-4 h-4 ${idx === 0 ? "text-indigo-500" : "text-zinc-400"}`}
+                  />
+                  <span className="truncate">{doc}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Right: Document Viewer */}
+          <div className="flex-1 bg-white dark:bg-zinc-900 p-8 flex flex-col relative">
+            <div className="flex items-center justify-between mb-8 border-b border-zinc-100 dark:border-zinc-800 pb-4">
+              <div className="text-lg font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                Q3 Security Guidelines.pdf
+              </div>
+              <div className="text-xs font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
+                Page 14 / 42
+              </div>
+            </div>
+
+            <div className="flex-1 max-w-2xl mx-auto w-full font-serif text-zinc-800 dark:text-zinc-300 leading-loose space-y-6">
+              <div className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+              <div className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+              <div className="w-3/4 h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+
+              <div className="my-8 p-4 bg-indigo-50/50 dark:bg-indigo-500/5 border-l-2 border-indigo-500 text-zinc-900 dark:text-zinc-200">
+                &quot;Administrative systems must enforce multi-factor
+                authentication (MFA) across all regions by the end of Q3 to
+                comply with the updated internal security policy
+                framework.&quot;
+              </div>
+
+              <div className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+              <div className="w-full h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+              <div className="w-5/6 h-3 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <style
         dangerouslySetInnerHTML={{
           __html: `
