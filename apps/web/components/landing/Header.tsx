@@ -1,32 +1,77 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Database } from "lucide-react";
 
 export function Header() {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setScrolled(window.scrollY > 20);
+    };
+    window.addEventListener("scroll", handleScroll);
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
   return (
-    <header className="fixed top-0 w-full z-50 border-b border-zinc-200/50 bg-white/60 backdrop-blur-xl dark:border-zinc-800/50 dark:bg-zinc-950/60 font-sans transition-all duration-300">
+    <header
+      className={`fixed top-0 w-full z-50 font-sans transition-all duration-300 ${
+        scrolled
+          ? "border-b border-zinc-200/50 bg-white/70 backdrop-blur-xl dark:border-zinc-800/80 dark:bg-zinc-950/70"
+          : "bg-transparent border-transparent"
+      }`}
+    >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href="/" className="flex items-center gap-2 group">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 group-hover:bg-indigo-500/20 transition-colors">
-            <Database className="h-5 w-5 text-indigo-600 dark:text-indigo-500 transition-transform group-hover:scale-110" />
-          </div>
-          <span className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">
-            DocuSense
-          </span>
-        </Link>
+        <div className="flex items-center gap-8">
+          <Link href="/" className="flex items-center gap-2 group">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/10 group-hover:bg-indigo-500/20 transition-colors">
+              <Database className="h-5 w-5 text-indigo-600 dark:text-indigo-500 transition-transform group-hover:scale-110" />
+            </div>
+            <span className="text-xl font-bold text-zinc-900 dark:text-white tracking-tight">
+              DocuSense
+            </span>
+          </Link>
+
+          <nav className="hidden md:flex items-center gap-6">
+            <Link
+              href="#product"
+              className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
+            >
+              Product
+            </Link>
+            <Link
+              href="#how-it-works"
+              className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
+            >
+              How it works
+            </Link>
+            <Link
+              href="#security"
+              className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
+            >
+              Security
+            </Link>
+            <Link
+              href="#docs"
+              className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
+            >
+              Docs
+            </Link>
+          </nav>
+        </div>
+
         <div className="flex items-center gap-6">
           <Link
             href="/sign-in"
-            className="hidden text-sm font-semibold text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white sm:block transition-colors"
+            className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
           >
-            Sign In
+            Sign in
           </Link>
           <Link
             href="/sign-up"
-            className="relative overflow-hidden rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition-all hover:bg-indigo-500 shadow-md shadow-indigo-500/20 hover:shadow-indigo-500/40 group"
+            className="relative overflow-hidden rounded-lg bg-zinc-900 dark:bg-white px-4 py-2 text-sm font-medium text-white dark:text-zinc-900 transition-all hover:bg-zinc-800 dark:hover:bg-zinc-100"
           >
-            <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out" />
-            <span className="relative z-10">Get Started</span>
+            Get started
           </Link>
         </div>
       </div>

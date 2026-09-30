@@ -1,90 +1,434 @@
-import React from "react";
-import { Shield, Zap, Search, Users, Database, FileText } from "lucide-react";
+import React, { useState, useEffect, useRef } from "react";
+import {
+  Search,
+  BrainCircuit,
+  ShieldCheck,
+  Database,
+  FileText,
+  CheckCircle2,
+  FileSearch,
+  ArrowRight,
+  UploadCloud,
+  Cpu,
+  Layers,
+  MessageSquare,
+  Link as LinkIcon,
+} from "lucide-react";
 
-const features = [
+const capabilities = [
   {
-    name: "Semantic Search",
+    id: "search",
+    title: "Search",
     description:
-      "Find exactly what you're looking for, even if you don't use the exact keywords. Our vector search understands intent.",
+      "Find exactly what you need across millions of documents using semantic retrieval.",
     icon: Search,
   },
   {
-    name: "Enterprise Security",
+    id: "understand",
+    title: "Understand",
     description:
-      "Your data remains yours. Built with enterprise-grade security, row-level access control, and complete isolation.",
-    icon: Shield,
+      "Synthesize information from multiple sources to get comprehensive answers.",
+    icon: BrainCircuit,
   },
   {
-    name: "Multi-tenant Architecture",
+    id: "verify",
+    title: "Verify",
     description:
-      "Perfect for organizations of any size. Manage teams, permissions, and billing from a single centralized dashboard.",
-    icon: Users,
-  },
-  {
-    name: "Lightning Fast",
-    description:
-      "Powered by Pinecone and Redis, experience sub-second retrieval times even with millions of documents.",
-    icon: Zap,
-  },
-  {
-    name: "Auto-Indexing",
-    description:
-      "Upload PDFs, Word docs, and text files. We automatically chunk, embed, and index them in the background.",
-    icon: Database,
-  },
-  {
-    name: "Smart Citations",
-    description:
-      "Every AI response includes exact citations to the source document, so you can trust the answers you receive.",
-    icon: FileText,
+      "Every claim is backed by an exact citation to the original source document.",
+    icon: ShieldCheck,
   },
 ];
 
 export function Features() {
+  const [activeTab, setActiveTab] = useState("search");
+  const [pipelineStep, setPipelineStep] = useState(0);
+  const pipelineRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting && pipelineStep === 0) {
+          let step = 1;
+          const interval = setInterval(() => {
+            setPipelineStep(step);
+            if (step >= 6) clearInterval(interval);
+            step++;
+          }, 500);
+        }
+      },
+      { threshold: 0.3 },
+    );
+    if (pipelineRef.current) observer.observe(pipelineRef.current);
+    return () => observer.disconnect();
+  }, [pipelineStep]);
+
+  const pipelineStages = [
+    { id: 1, name: "Upload", icon: UploadCloud },
+    { id: 2, name: "Process", icon: Cpu },
+    { id: 3, name: "Index", icon: Layers },
+    { id: 4, name: "Retrieve", icon: FileSearch },
+    { id: 5, name: "Answer", icon: MessageSquare },
+    { id: 6, name: "Cite", icon: LinkIcon },
+  ];
+
   return (
     <section
-      id="features"
-      className="py-24 sm:py-32 bg-white dark:bg-zinc-950 font-sans relative overflow-hidden"
+      id="product"
+      className="py-24 sm:py-32 bg-white dark:bg-zinc-950 font-sans relative"
     >
-      <div className="absolute top-0 right-0 w-1/2 h-1/2 bg-indigo-50/30 dark:bg-indigo-900/10 blur-3xl rounded-bl-full pointer-events-none" />
-
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="mx-auto max-w-2xl text-center opacity-0 animate-fade-in-up">
-          <h2 className="text-sm font-bold tracking-widest uppercase leading-7 text-indigo-600 dark:text-indigo-400">
-            Everything you need
+      {/* Workflow Pipeline Section */}
+      <div
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10 mb-32"
+        ref={pipelineRef}
+      >
+        <div className="mx-auto max-w-2xl text-center mb-16">
+          <h2 className="text-sm font-semibold tracking-widest uppercase text-zinc-500 dark:text-zinc-400">
+            Document Pipeline
           </h2>
-          <p className="mt-2 text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-white sm:text-4xl">
-            No-compromise document intelligence
-          </p>
-          <p className="mt-6 text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Built from the ground up for teams that need reliable, fast, and
-            secure access to their internal knowledge.
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-900 dark:text-white">
+            From raw data to verified answers
           </p>
         </div>
-        <div className="mx-auto mt-16 max-w-2xl sm:mt-20 lg:max-w-none opacity-0 animate-fade-in-up delay-200">
-          <dl className="grid max-w-xl grid-cols-1 gap-x-12 gap-y-16 lg:max-w-none lg:grid-cols-3">
-            {features.map((feature, i) => (
+
+        <div className="max-w-4xl mx-auto">
+          <div className="relative">
+            {/* Connecting line */}
+            <div className="absolute top-1/2 left-0 w-full h-[2px] bg-zinc-100 dark:bg-zinc-800 -translate-y-1/2 rounded-full overflow-hidden">
               <div
-                key={feature.name}
-                className={`flex flex-col group opacity-0 animate-fade-in-up delay-${((i % 3) + 1) * 100}`}
-              >
-                <dt className="flex items-center gap-x-4 text-lg font-bold leading-7 text-zinc-900 dark:text-white">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-50 dark:bg-indigo-500/10 group-hover:bg-indigo-100 dark:group-hover:bg-indigo-500/20 transition-colors">
-                    <feature.icon
-                      className="h-6 w-6 flex-none text-indigo-600 dark:text-indigo-400"
-                      aria-hidden="true"
-                    />
+                className="h-full bg-indigo-500 transition-all duration-500 ease-out"
+                style={{
+                  width: `${(Math.max(0, pipelineStep - 1) / 5) * 100}%`,
+                }}
+              />
+            </div>
+
+            {/* Stages */}
+            <div className="relative flex justify-between">
+              {pipelineStages.map((stage) => {
+                const isActive = pipelineStep >= stage.id;
+                const isCurrent = pipelineStep === stage.id;
+
+                return (
+                  <div
+                    key={stage.id}
+                    className="flex flex-col items-center gap-3 bg-white dark:bg-zinc-950 px-2"
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center border-2 transition-all duration-500 z-10 bg-white dark:bg-zinc-950
+                        ${isActive ? "border-indigo-500 text-indigo-500" : "border-zinc-200 dark:border-zinc-800 text-zinc-400"}
+                        ${isCurrent ? "scale-110 shadow-[0_0_15px_rgba(99,102,241,0.5)]" : "scale-100"}
+                      `}
+                    >
+                      <stage.icon
+                        className={`w-4 h-4 ${isActive ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-400"}`}
+                      />
+                    </div>
+                    <span
+                      className={`text-xs font-semibold uppercase tracking-wider transition-colors duration-300
+                      ${isActive ? "text-zinc-900 dark:text-zinc-200" : "text-zinc-400 dark:text-zinc-600"}
+                    `}
+                    >
+                      {stage.name}
+                    </span>
                   </div>
-                  {feature.name}
-                </dt>
-                <dd className="mt-4 flex flex-auto flex-col text-base leading-7 text-zinc-600 dark:text-zinc-400 font-medium">
-                  <p className="flex-auto">{feature.description}</p>
-                </dd>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-12 max-w-2xl mx-auto bg-zinc-50 dark:bg-zinc-900/50 rounded-lg p-6 border border-zinc-200 dark:border-zinc-800 font-mono text-sm text-zinc-600 dark:text-zinc-400 shadow-inner overflow-hidden h-48 relative">
+            <div
+              className="absolute top-0 left-0 w-full h-full p-6 flex flex-col gap-2 transition-transform duration-500"
+              style={{
+                transform: `translateY(-${Math.max(0, pipelineStep - 1) * 32}px)`,
+              }}
+            >
+              <div className="h-6 flex items-center">
+                <span className="text-zinc-400 w-24">status:</span> waiting for
+                documents...
               </div>
-            ))}
-          </dl>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "0.5s" }}
+              >
+                <span className="text-zinc-400 w-24">uploading:</span> 3 files
+                (14.2 MB)
+              </div>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "1.0s" }}
+              >
+                <span className="text-zinc-400 w-24">processing:</span>{" "}
+                extracting text and metadata...
+              </div>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "1.5s" }}
+              >
+                <span className="text-emerald-500 w-24">indexing:</span>{" "}
+                generated 4,821 embeddings
+              </div>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "2.0s" }}
+              >
+                <span className="text-indigo-400 w-24">query:</span> "incident
+                response procedure"
+              </div>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "2.5s" }}
+              >
+                <span className="text-emerald-500 w-24">retrieved:</span> 42
+                matching chunks in 84ms
+              </div>
+              <div
+                className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards]"
+                style={{ animationDelay: "3.0s" }}
+              >
+                <span className="text-indigo-400 w-24">generating:</span>{" "}
+                streaming completion...
+              </div>
+            </div>
+
+            {/* Gradient fade out at bottom */}
+            <div className="absolute bottom-0 left-0 w-full h-12 bg-gradient-to-t from-zinc-50 dark:from-zinc-900/50 to-transparent pointer-events-none" />
+          </div>
         </div>
       </div>
+
+      {/* Capabilities Section */}
+      <div
+        id="how-it-works"
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10 pt-16 border-t border-zinc-200 dark:border-zinc-800/50"
+      >
+        <div className="mx-auto max-w-2xl text-center mb-16">
+          <h2 className="text-sm font-semibold tracking-widest uppercase text-zinc-500 dark:text-zinc-400">
+            Core Capabilities
+          </h2>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-900 dark:text-white">
+            Intelligence built for your documents
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-start">
+          <div className="lg:col-span-4 flex flex-col gap-2">
+            {capabilities.map((cap) => (
+              <button
+                key={cap.id}
+                onClick={() => setActiveTab(cap.id)}
+                className={`text-left p-6 rounded-xl border transition-all duration-200 ${
+                  activeTab === cap.id
+                    ? "bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 shadow-md"
+                    : "bg-transparent border-transparent hover:bg-zinc-50 dark:hover:bg-zinc-900/50 hover:border-zinc-200 dark:hover:border-zinc-800"
+                }`}
+              >
+                <div className="flex items-center gap-4 mb-3">
+                  <div
+                    className={`p-2 rounded-lg ${
+                      activeTab === cap.id
+                        ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                        : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400"
+                    }`}
+                  >
+                    <cap.icon className="w-5 h-5" />
+                  </div>
+                  <h3
+                    className={`text-lg font-semibold ${
+                      activeTab === cap.id
+                        ? "text-zinc-900 dark:text-white"
+                        : "text-zinc-600 dark:text-zinc-400"
+                    }`}
+                  >
+                    {cap.title}
+                  </h3>
+                </div>
+                <p
+                  className={`text-sm leading-relaxed ${
+                    activeTab === cap.id
+                      ? "text-zinc-600 dark:text-zinc-400"
+                      : "text-zinc-500 dark:text-zinc-500"
+                  }`}
+                >
+                  {cap.description}
+                </p>
+              </button>
+            ))}
+          </div>
+
+          <div className="lg:col-span-8 relative min-h-[500px]">
+            {/* Search Tab Preview */}
+            <div
+              className={`absolute inset-0 transition-opacity duration-300 ${activeTab === "search" ? "opacity-100 pointer-events-auto z-10" : "opacity-0 pointer-events-none z-0"}`}
+            >
+              <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden h-full flex flex-col">
+                <div className="p-4 border-b border-zinc-200 dark:border-zinc-800">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                    <input
+                      type="text"
+                      readOnly
+                      value="incident response procedure"
+                      className="w-full bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-lg pl-9 pr-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex-1 p-6 bg-zinc-50 dark:bg-zinc-950/50 space-y-4">
+                  <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
+                    42 matching passages
+                  </div>
+
+                  {[
+                    {
+                      doc: "Incident Response Runbook.pdf",
+                      match: "98%",
+                      text: "Section 4.1: The primary incident response procedure begins with immediate isolation of affected systems followed by notification to the security operations center...",
+                    },
+                    {
+                      doc: "Security Operations Handbook.pdf",
+                      match: "85%",
+                      text: "In the event of a breach, follow the standard incident response guidelines outlined in appendix B, ensuring all steps are documented...",
+                    },
+                    {
+                      doc: "Production Recovery Guide.pdf",
+                      match: "72%",
+                      text: "If the database is compromised, the incident response procedure dictates a full restoration from the last known good backup within 4 hours...",
+                    },
+                  ].map((res, i) => (
+                    <div
+                      key={i}
+                      className="bg-white dark:bg-zinc-900 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800 shadow-sm animate-fade-in-up"
+                      style={{ animationDelay: `${i * 100}ms` }}
+                    >
+                      <div className="flex justify-between items-center mb-2">
+                        <div className="flex items-center gap-2">
+                          <FileText className="w-3.5 h-3.5 text-zinc-400" />
+                          <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                            {res.doc}
+                          </span>
+                        </div>
+                        <span className="text-xs font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded">
+                          {res.match}
+                        </span>
+                      </div>
+                      <p className="text-sm text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                        {res.text}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Understand Tab Preview */}
+            <div
+              className={`absolute inset-0 transition-opacity duration-300 ${activeTab === "understand" ? "opacity-100 pointer-events-auto z-10" : "opacity-0 pointer-events-none z-0"}`}
+            >
+              <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden h-full flex flex-col">
+                <div className="p-6 flex-1 flex flex-col gap-6">
+                  <div className="bg-zinc-100 dark:bg-zinc-800 p-4 rounded-xl rounded-tr-sm self-end max-w-[80%] text-sm text-zinc-900 dark:text-zinc-100">
+                    Summarize the differences between our SOC2 compliance
+                    requirements and ISO27001 guidelines based on our internal
+                    policies.
+                  </div>
+
+                  <div className="flex gap-4">
+                    <div className="w-8 h-8 rounded-full bg-zinc-900 dark:bg-white flex items-center justify-center shrink-0">
+                      <Database className="w-4 h-4 text-white dark:text-zinc-900" />
+                    </div>
+                    <div className="flex-1 space-y-4">
+                      <div className="flex items-center gap-2 text-xs font-medium text-indigo-600 dark:text-indigo-400 mb-2">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Analyzed 5
+                        documents
+                      </div>
+                      <div className="text-sm text-zinc-800 dark:text-zinc-200 space-y-3">
+                        <p>
+                          Based on our internal documents, the key differences
+                          in our implementation are:
+                        </p>
+                        <p>
+                          <strong>1. Access Control:</strong> Our SOC2 policy
+                          (Q3 Guidelines) requires quarterly access reviews,
+                          whereas our ISO27001 implementation requires monthly
+                          reviews for critical systems.
+                        </p>
+                        <p>
+                          <strong>2. Incident Reporting:</strong> SOC2 requires
+                          reporting breaches to customers within 24 hours. Our
+                          ISO27001 policy emphasizes internal stakeholder
+                          notification within 12 hours first.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Verify Tab Preview */}
+            <div
+              className={`absolute inset-0 transition-opacity duration-300 ${activeTab === "verify" ? "opacity-100 pointer-events-auto z-10" : "opacity-0 pointer-events-none z-0"}`}
+            >
+              <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 shadow-xl overflow-hidden h-full flex flex-row">
+                {/* Main panel */}
+                <div className="flex-1 p-6 flex flex-col">
+                  <div className="text-sm text-zinc-800 dark:text-zinc-200 leading-relaxed bg-zinc-50 dark:bg-zinc-950 p-4 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    The incident response procedure mandates that all critical
+                    services must be restored within 4 hours
+                    <span className="inline-flex items-center justify-center ml-1 w-4 h-4 rounded-sm bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 text-[9px] font-mono text-indigo-600 dark:text-indigo-400 cursor-pointer shadow-[0_0_0_2px_rgba(99,102,241,0.2)]">
+                      1
+                    </span>
+                    . Any breach involving PII requires legal notification
+                    immediately
+                    <span className="inline-flex items-center justify-center ml-1 w-4 h-4 rounded-sm bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[9px] font-mono text-zinc-500 cursor-pointer hover:bg-zinc-200 dark:hover:bg-zinc-700">
+                      2
+                    </span>
+                    .
+                  </div>
+                </div>
+
+                {/* Document preview panel */}
+                <div className="w-64 border-l border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 flex flex-col relative overflow-hidden">
+                  <div className="absolute left-0 top-12 w-full h-[1px] bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)] z-10"></div>
+                  <div className="p-3 border-b border-zinc-200 dark:border-zinc-800">
+                    <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2 truncate">
+                      <FileText className="w-3.5 h-3.5 text-indigo-500" />
+                      Production Recovery Guide.pdf
+                    </div>
+                  </div>
+                  <div className="flex-1 p-4 overflow-y-auto relative">
+                    <div className="bg-white dark:bg-zinc-900 p-4 rounded border border-zinc-200 dark:border-zinc-800 shadow-sm text-[10px] text-zinc-400 font-serif leading-relaxed space-y-3">
+                      <div className="w-full h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+                      <div className="w-3/4 h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+
+                      <div className="bg-indigo-50 dark:bg-indigo-500/10 border-l-2 border-indigo-500 pl-2 py-1 my-2 text-zinc-900 dark:text-zinc-300">
+                        "In the event of a catastrophic failure, the incident
+                        response procedure dictates a full restoration from the
+                        last known good backup within 4 hours to minimize
+                        customer impact."
+                      </div>
+
+                      <div className="w-5/6 h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+                      <div className="w-full h-2 bg-zinc-100 dark:bg-zinc-800 rounded"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(5px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `,
+        }}
+      />
     </section>
   );
 }
