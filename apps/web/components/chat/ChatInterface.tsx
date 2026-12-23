@@ -7,6 +7,9 @@ import { Message } from "@/components/chat/Message";
 import { ScopePicker } from "@/components/chat/ScopePicker";
 import { useChatStream, type ChatStreamOptions } from "@/hooks/useChatStream";
 
+/** This close to the end counts as being there. */
+const AT_END_PX = 40;
+
 export interface ChatInterfaceProps extends Omit<
   ChatStreamOptions,
   "documentIds"
@@ -26,13 +29,41 @@ export default function ChatInterface({
     ...chat,
     documentIds,
   });
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const lastScrollTop = useRef(0);
+  const isFollowing = useRef(true);
 
+  // Follows the answer, until the reader scrolls up to read something else
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const scroller = scrollerRef.current;
+    if (scroller && isFollowing.current) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
   }, [messages]);
 
-  const composer = { isStreaming, onSend: send, onStop: stop };
+  const handleScroll = ({ currentTarget }: React.UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = currentTarget;
+    if (scrollHeight - scrollTop - clientHeight < AT_END_PX) {
+      isFollowing.current = true;
+    } else if (scrollTop < lastScrollTop.current) {
+      isFollowing.current = false;
+    }
+    lastScrollTop.current = scrollTop;
+  };
+
+  const follow = () => (isFollowing.current = true);
+  const composer = {
+    isStreaming,
+    onSend: (question: string) => {
+      follow();
+      send(question);
+    },
+    onStop: stop,
+  };
+  const handleRetry = () => {
+    follow();
+    retry();
+  };
   const scopePicker = (
     <ScopePicker documentIds={documentIds} onChange={setDocumentIds} />
   );
@@ -83,16 +114,19 @@ export default function ChatInterface({
 
   return (
     <div className="flex flex-col h-full bg-zinc-950 relative">
-      <div className="flex-1 overflow-y-auto">
+      <div
+        ref={scrollerRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto"
+      >
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
           {messages.map((message, i) => (
             <Message
               key={message.id}
               message={message}
-              onRetry={i === messages.length - 1 ? retry : undefined}
+              onRetry={i === messages.length - 1 ? handleRetry : undefined}
             />
           ))}
-          <div ref={messagesEndRef} />
         </div>
       </div>
 

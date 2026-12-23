@@ -9,11 +9,11 @@ const auth = vi.hoisted(() => ({
   isLoaded: true,
   isSignedIn: true,
   userId: "user_1",
-  orgId: "org_a",
+  orgId: "org_a" as string | null,
 }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => auth,
-  UserButton: () => null,
+  UserButton: () => <button>Account</button>,
   OrganizationSwitcher: () => null,
 }));
 
@@ -77,4 +77,18 @@ test("each organization is synced", async () => {
   expect(screen.getByText("Syncing your workspace...")).toBeInTheDocument();
   await screen.findByText("The page");
   expect(sync).toHaveBeenCalledTimes(2);
+});
+
+test("someone without a workspace can still sign out", async () => {
+  auth.orgId = null;
+  renderLayout();
+  expect(await screen.findByText("Welcome to DocuSense")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
+});
+
+test("someone whose workspace does not open can still sign out", async () => {
+  routes[SYNC] = () => ({ status: 401, data: { error: "Please sign in" } });
+  renderLayout();
+  await screen.findByRole("alert");
+  expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
 });

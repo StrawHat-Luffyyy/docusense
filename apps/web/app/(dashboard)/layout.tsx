@@ -50,6 +50,7 @@ export default function DashboardLayout({
         >
           Try again
         </button>
+        <UserButton showName />
       </div>
     );
   }
@@ -68,6 +69,7 @@ export default function DashboardLayout({
         <div className="w-80">
           <TenantSwitcher />
         </div>
+        <UserButton showName />
       </div>
     );
   }

@@ -106,10 +106,10 @@ export function OAuthButtons({ attempt, disabled, onError }: OAuthButtonsProps) 
         </button>
       </div>
 
-      <div className="relative flex items-center py-2 mb-6 opacity-70">
+      <div className="relative flex items-center py-2 mb-6">
         <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800"></div>
-        <span className="flex-shrink-0 mx-4 text-xs font-semibold text-zinc-400 uppercase tracking-widest">
-          Or continue with
+        <span className="flex-shrink-0 mx-4 text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-widest">
+          Or use your email
         </span>
         <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800"></div>
       </div>
