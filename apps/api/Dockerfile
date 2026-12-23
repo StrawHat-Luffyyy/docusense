@@ -8,6 +8,8 @@ ENV CI=true
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
+# The git hook setup needs husky, which a filtered install leaves out.
+RUN npm pkg delete scripts.prepare
 
 # --- Runtime dependencies only ---
 FROM base AS prod-deps

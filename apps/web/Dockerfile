@@ -7,6 +7,8 @@ ENV CI=true NEXT_TELEMETRY_DISABLED=1
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/
+# The git hook setup needs husky, which a filtered install leaves out.
+RUN npm pkg delete scripts.prepare
 RUN pnpm install --frozen-lockfile --filter web
 COPY apps/web apps/web
 
