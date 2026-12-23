@@ -14,6 +14,7 @@ import {
   useDeleteDocument,
   useDocuments,
   useRefreshWorkspace,
+  useRetryDocument,
 } from "@/hooks/useWorkspace";
 import type { DocumentItem } from "@/lib/types";
 
@@ -38,9 +39,10 @@ function Workspace() {
 
   const { canManageDocuments } = useCurrentMember();
   const { data: documents } = useDocuments();
-  const { view, upload, reset } = useDocumentUpload();
+  const uploads = useDocumentUpload();
   const refresh = useRefreshWorkspace();
   const { deleteDocument, deletingIds } = useDeleteDocument();
+  const { retryDocument, retryingIds } = useRetryDocument();
 
   return (
     <div className="flex flex-1 min-w-0 flex-col md:flex-row">
@@ -73,8 +75,10 @@ function Workspace() {
         onUploadClick={() => setIsUploadOpen(true)}
         canManage={canManageDocuments}
         deletingIds={deletingIds}
+        retryingIds={retryingIds}
         onShare={setDocToShare}
         onDelete={setDocToDelete}
+        onRetry={retryDocument}
       />
 
       <div
@@ -95,12 +99,7 @@ function Workspace() {
       )}
 
       {isUploadOpen && (
-        <UploadModal
-          onClose={() => setIsUploadOpen(false)}
-          view={view}
-          onUpload={upload}
-          onReset={reset}
-        />
+        <UploadModal onClose={() => setIsUploadOpen(false)} {...uploads} />
       )}
 
       {docToDelete && (

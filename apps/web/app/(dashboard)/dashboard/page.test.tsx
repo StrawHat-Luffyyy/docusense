@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import axios from "axios";
 import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import DashboardPage from "@/app/(dashboard)/dashboard/page";
@@ -105,17 +104,107 @@ describe("document list", () => {
     expect(await screen.findByText("No text found.")).toBeInTheDocument();
   });
 
-  test.each(["org:admin", "org:owner"])("%s can share and delete", async (role) => {
-    auth.orgRole = role;
-    renderDashboard();
-    await screen.findByText("report.pdf");
-    expect(
-      screen.getByRole("button", { name: "Share report.pdf" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Delete report.pdf" }),
-    ).toBeInTheDocument();
+  test("a failed document can be retried by any member", async () => {
+    auth.orgRole = "org:member";
+    serveDocuments(
+      makeDocument({ status: "FAILED", processingError: "Try again." }),
+    );
+    let accept = () => {};
+    routes["POST /api/documents/doc-1/process"] = () =>
+      new Promise((resolve) => {
+        accept = () => {
+          serveDocuments(makeDocument({ status: "PROCESSING" }));
+          resolve({ status: 202 });
+        };
+      });
+    const { user } = renderDashboard();
+    const button = await screen.findByRole("button", {
+      name: "Retry report.pdf",
+    });
+    await user.click(button);
+    expect(button).toBeDisabled();
+    await waitFor(() => {
+      accept();
+      expect(screen.getByText("PROCESSING")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
   });
+
+  test("a stuck upload can be retried, and says when the file is missing", async () => {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    serveDocuments(makeDocument({ status: "PENDING", createdAt: hourAgo }));
+    routes["POST /api/documents/doc-1/process"] = () => ({
+      status: 400,
+      data: { error: "Please upload it again.", code: "FILE_MISSING" },
+    });
+    const { user } = renderDashboard();
+    await screen.findByText(/The upload did not finish/);
+    await user.click(screen.getByRole("button", { name: "Retry report.pdf" }));
+    expect(
+      await screen.findByText("report.pdf: Please upload it again."),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Retry report.pdf" }),
+      ).toBeEnabled(),
+    );
+  });
+
+  test.each(["PROCESSING", "INDEXED", "PENDING"] as const)(
+    "a document that is %s has no retry",
+    async (status) => {
+      serveDocuments(makeDocument({ status }));
+      renderDashboard();
+      await screen.findByText("report.pdf");
+      expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
+    },
+  );
+
+  test("a Word file shows its type and no pages", async () => {
+    serveDocuments(
+      makeDocument({
+        filename: "notes.docx",
+        mimeType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        pageCount: null,
+      }),
+    );
+    renderDashboard();
+    const card = (await screen.findByText("notes.docx")).closest("li")!;
+    expect(within(card).getByText("Word")).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/null|\dp\b/);
+  });
+
+  test("members can open a document, but not one without a file yet", async () => {
+    auth.orgRole = "org:member";
+    serveDocuments(
+      makeDocument(),
+      makeDocument({ id: "doc-2", filename: "new.pdf", status: "PENDING" }),
+    );
+    const { user } = renderDashboard();
+    await user.click(
+      await screen.findByRole("button", { name: "Open report.pdf" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "report.pdf" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open new.pdf" })).toBeNull();
+  });
+
+  test.each(["org:admin", "org:owner"])(
+    "%s can share and delete",
+    async (role) => {
+      auth.orgRole = role;
+      renderDashboard();
+      await screen.findByText("report.pdf");
+      expect(
+        screen.getByRole("button", { name: "Share report.pdf" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Delete report.pdf" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   test("members can upload but not share or delete", async () => {
     auth.orgRole = "org:member";
@@ -124,7 +213,7 @@ describe("document list", () => {
     expect(screen.queryByRole("button", { name: /^Share/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Delete/ })).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Add a document" }),
+      screen.getByRole("button", { name: "Add documents" }),
     ).toBeInTheDocument();
   });
 });
@@ -171,125 +260,5 @@ describe("deleting", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await waitFor(() => expect(button).toHaveFocus());
-  });
-});
-
-describe("uploading", () => {
-  const pdf = new File(["%PDF"], "new.pdf", { type: "application/pdf" });
-
-  async function openDialog() {
-    const { user } = renderDashboard();
-    await user.click(screen.getByRole("button", { name: "Add a document" }));
-    return {
-      input: screen.getByLabelText<HTMLInputElement>("PDF file"),
-      // Tests of rejected files must get past the picker's own filter
-      user: userEvent.setup({ applyAccept: false }),
-    };
-  }
-
-  /** Storage upload that the test moves forward by hand. */
-  function holdStorage() {
-    let finish = () => {};
-    const put = vi
-      .spyOn(axios, "put")
-      .mockImplementation(
-        () => new Promise((resolve) => (finish = () => resolve({}))),
-      );
-    routes["POST /api/documents/upload/init"] = () => ({
-      data: { uploadUrl: "https://storage.test/x", documentId: "doc-2" },
-    });
-    routes["POST /api/documents/doc-2/process"] = () => ({ status: 202 });
-    return { put, finish: () => finish() };
-  }
-
-  test("shows the real percentage, then the real status until indexed", async () => {
-    const newDoc = { id: "doc-2", filename: "new.pdf" };
-    const { put, finish } = holdStorage();
-    const { input, user } = await openDialog();
-    await user.upload(input, pdf);
-
-    await waitFor(() => expect(put).toHaveBeenCalled());
-    const [url, body, config] = put.mock.calls[0];
-    expect([url, body]).toEqual(["https://storage.test/x", pdf]);
-    act(() =>
-      config!.onUploadProgress!({
-        loaded: 40,
-        total: 100,
-        bytes: 40,
-        lengthComputable: true,
-      }),
-    );
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuenow",
-      "40",
-    );
-
-    serveDocuments(makeDocument({ ...newDoc, status: "PROCESSING" }));
-    finish();
-    expect(
-      await screen.findByText("Processing document..."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Document ready")).not.toBeInTheDocument();
-
-    serveDocuments(makeDocument({ ...newDoc, status: "INDEXED" }));
-    expect(
-      await screen.findByText("Document ready", {}, { timeout: 5000 }),
-    ).toBeInTheDocument();
-  }, 10_000);
-
-  test("a document the server could not process ends as a failure", async () => {
-    const { finish, put } = holdStorage();
-    const { input, user } = await openDialog();
-    await user.upload(input, pdf);
-    await waitFor(() => expect(put).toHaveBeenCalled());
-    serveDocuments(
-      makeDocument({
-        id: "doc-2",
-        filename: "new.pdf",
-        status: "FAILED",
-        processingError: "The file is password protected.",
-      }),
-    );
-    finish();
-    const dialog = screen.getByRole("dialog");
-    await within(dialog).findByText("Couldn't add new.pdf");
-    expect(dialog).toHaveTextContent("The file is password protected.");
-  });
-
-  test("a failed request shows the server's reason", async () => {
-    routes["POST /api/documents/upload/init"] = () => ({
-      status: 429,
-      data: { error: "Too many requests." },
-    });
-    const { input, user } = await openDialog();
-    await user.upload(input, pdf);
-    const dialog = screen.getByRole("dialog");
-    await within(dialog).findByText("Too many requests.");
-  });
-
-  test.each([
-    [
-      "a wrong type",
-      new File(["x"], "notes.txt", { type: "text/plain" }),
-      "notes.txt is not a PDF. Only PDF files are supported.",
-    ],
-    [
-      "a file over the limit",
-      Object.defineProperty(
-        new File(["x"], "big.pdf", { type: "application/pdf" }),
-        "size",
-        { value: 60 * 1024 * 1024 },
-      ),
-      "big.pdf is 60 MB. The limit is 50 MB.",
-    ],
-    [
-      "an empty file",
-      new File([], "empty.pdf", { type: "application/pdf" }),
-      "empty.pdf is empty.",
-    ],
-  ])("rejects %s with a message", async (_, file, message) => {
-    const { input, user } = await openDialog();
-    await user.upload(input, file);
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
 });

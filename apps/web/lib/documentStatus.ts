@@ -20,3 +20,14 @@ export function isInProgress(doc: DocumentItem): boolean {
     Date.now() - new Date(doc.createdAt).getTime() < PENDING_TIMEOUT_MS
   );
 }
+
+/** Why the document is stuck, or null when there is nothing to retry. */
+export function getFailureReason(doc: DocumentItem): string | null {
+  if (doc.status === "FAILED") {
+    return doc.processingError || "This document could not be processed.";
+  }
+  if (doc.status === "PENDING" && !isInProgress(doc)) {
+    return "The upload did not finish. Retry, or upload the file again.";
+  }
+  return null;
+}

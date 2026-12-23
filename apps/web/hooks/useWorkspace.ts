@@ -92,6 +92,31 @@ export function useRefreshWorkspace() {
   }, [orgId, queryClient]);
 }
 
+/** Starts processing again for documents that failed or got stuck. */
+export function useRetryDocument() {
+  const orgId = useOrgId();
+  const refresh = useRefreshWorkspace();
+  const mutationKey = ["retryDocument", orgId];
+
+  const { mutate } = useMutation({
+    mutationKey,
+    mutationFn: (doc: DocumentItem) =>
+      apiClient.post(`/api/documents/${doc.id}/process`, {}),
+    onError: (error, doc) => {
+      const message = getErrorMessage(error, "Couldn't retry. Try again.");
+      toast.error(`${doc.filename}: ${message}`);
+    },
+    // The reason can have changed too. Busy until the new status is there.
+    onSettled: refresh,
+  });
+  const retryingIds = useMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ state }) => (state.variables as DocumentItem).id,
+  });
+
+  return { retryDocument: mutate, retryingIds };
+}
+
 /** Deletes documents. Several may run at once, and each reports its own failure. */
 export function useDeleteDocument() {
   const orgId = useOrgId();
