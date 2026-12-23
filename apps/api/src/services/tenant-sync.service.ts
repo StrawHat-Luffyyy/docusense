@@ -14,18 +14,19 @@ const isUniqueViolation = (err: unknown) =>
   (err as { code?: string })?.code === "P2002";
 
 /**
- * Maps Clerk organization role strings to internal Prisma Role enum.
+ * Maps Clerk organization role strings to internal Prisma Role enum. Only exact
+ * names count, so a custom role like "org:billing_admin" gets no extra rights.
  */
 export function mapClerkRoleToRole(clerkRole?: string | null): Role {
-  if (!clerkRole) return Role.MEMBER;
-  const roleUpper = clerkRole.toUpperCase();
-  if (roleUpper.includes("OWNER") || roleUpper.includes("CREATOR")) {
-    return Role.OWNER;
+  switch (clerkRole?.toLowerCase().replace(/^org:/, "")) {
+    case "owner":
+    case "creator":
+      return Role.OWNER;
+    case "admin":
+      return Role.ADMIN;
+    default:
+      return Role.MEMBER;
   }
-  if (roleUpper.includes("ADMIN")) {
-    return Role.ADMIN;
-  }
-  return Role.MEMBER;
 }
 
 export interface ClerkUserProfile {

@@ -49,7 +49,9 @@ beforeEach(() => {
 
 describe("mapClerkRoleToRole", () => {
   it.each([
-    ["org:admin:owner", Role.OWNER],
+    ["org:owner", Role.OWNER],
+    ["org:billing_admin", Role.MEMBER],
+    ["org:non_owner", Role.MEMBER],
     ["creator", Role.OWNER],
     ["org:admin", Role.ADMIN],
     ["org:member", Role.MEMBER],
