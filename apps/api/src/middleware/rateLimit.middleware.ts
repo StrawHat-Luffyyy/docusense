@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { randomUUID } from "crypto";
+import { getAuth } from "@clerk/express";
 import { redis } from "../config/redis.js";
 import { logger } from "../utils/logger.js";
 
@@ -12,6 +13,8 @@ export interface RateLimitOptions {
   prefix?: string;
   /** If true, strictly reject requests (503) when Redis fails instead of using in-memory fallback */
   failClosed?: boolean;
+  /** Count per signed-in user, across all of their workspaces */
+  perUser?: boolean;
 }
 
 // In-memory fallback sliding window store for Redis outages
@@ -100,17 +103,25 @@ function hitMemory(
  * Sliding window rate limiter backed by Redis.
  *
  * Mount it after injectTenantContext to limit per tenant. Without a tenant it
- * limits per IP address, which depends on TRUST_PROXY_HOPS being right.
+ * limits per IP address, which depends on TRUST_PROXY_HOPS being right. With
+ * `perUser` it needs requireAuth before it.
  *
  * If Redis is down, an in-memory window per process takes over, or requests
  * are refused when `failClosed` is set.
  */
 export function rateLimit(options: RateLimitOptions) {
-  const { windowSec, maxRequests, prefix = "rl", failClosed = false } = options;
+  const {
+    windowSec,
+    maxRequests,
+    prefix = "rl",
+    failClosed = false,
+    perUser = false,
+  } = options;
   const windowMs = windowSec * 1000;
 
   return async (req: Request, res: Response, next: NextFunction) => {
-    const identifier = req.tenantId || req.ip || "anonymous";
+    const identifier =
+      (perUser ? getAuth(req).userId : req.tenantId) || req.ip || "anonymous";
     const key = `${prefix}:${identifier}`;
     const now = Date.now();
 
@@ -153,6 +164,23 @@ export function rateLimit(options: RateLimitOptions) {
 
 /** Requests per minute, per tenant unless noted. */
 export const rateLimiters = {
+  /**
+   * Everything one signed-in user does. The limits below start anew in every
+   * workspace, and anybody can create workspaces.
+   */
+  user: rateLimit({
+    windowSec: 60,
+    maxRequests: 300,
+    prefix: "rl:user",
+    perUser: true,
+  }),
+  /** Each sync asks Clerk, whose own limit is shared by all users */
+  sync: rateLimit({
+    windowSec: 60,
+    maxRequests: 20,
+    prefix: "rl:sync",
+    perUser: true,
+  }),
   chat: rateLimit({ windowSec: 60, maxRequests: 30, prefix: "rl:chat" }),
   /** The web app uploads up to 10 files at once: room for three such batches */
   upload: rateLimit({ windowSec: 60, maxRequests: 30, prefix: "rl:upload" }),
