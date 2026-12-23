@@ -122,7 +122,7 @@ export function Features() {
             Document Pipeline
           </h2>
           <p className="mt-2 text-3xl font-semibold tracking-tight text-zinc-900 dark:text-white">
-            From uploaded PDFs to cited answers
+            From uploaded files to cited answers
           </p>
         </div>
 
@@ -180,49 +180,63 @@ export function Features() {
               }}
             >
               <div className="h-6 flex items-center">
-                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">status:</span> waiting for
-                documents...
+                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">
+                  status:
+                </span>{" "}
+                waiting for documents...
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "0.5s" }}
               >
-                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">uploading:</span> 3 files
-                (14.2 MB)
+                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">
+                  uploading:
+                </span>{" "}
+                3 files (14.2 MB)
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "1.0s" }}
               >
-                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">processing:</span>{" "}
+                <span className="text-zinc-400 w-20 sm:w-24 shrink-0">
+                  processing:
+                </span>{" "}
                 extracting text...
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "1.5s" }}
               >
-                <span className="text-emerald-500 w-20 sm:w-24 shrink-0">indexing:</span>{" "}
+                <span className="text-emerald-500 w-20 sm:w-24 shrink-0">
+                  indexing:
+                </span>{" "}
                 generated 4,821 embeddings
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "2.0s" }}
               >
-                <span className="text-indigo-400 w-20 sm:w-24 shrink-0">query:</span>{" "}
+                <span className="text-indigo-400 w-20 sm:w-24 shrink-0">
+                  query:
+                </span>{" "}
                 &quot;incident response procedure&quot;
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "2.5s" }}
               >
-                <span className="text-emerald-500 w-20 sm:w-24 shrink-0">retrieved:</span> 3
-                best passages
+                <span className="text-emerald-500 w-20 sm:w-24 shrink-0">
+                  retrieved:
+                </span>{" "}
+                3 best passages
               </div>
               <div
                 className="h-6 flex items-center opacity-0 animate-[fadeIn_0.3s_forwards] motion-reduce:animate-none motion-reduce:opacity-100"
                 style={{ animationDelay: "3.0s" }}
               >
-                <span className="text-indigo-400 w-20 sm:w-24 shrink-0">generating:</span>{" "}
+                <span className="text-indigo-400 w-20 sm:w-24 shrink-0">
+                  generating:
+                </span>{" "}
                 writing the answer...
               </div>
             </div>
@@ -459,8 +473,10 @@ export function Features() {
       </div>
 
       {/* Document Explorer Section */}
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10 pt-32 pb-16"
-        id="sources">
+      <div
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 relative z-10 pt-32 pb-16"
+        id="sources"
+      >
         <div className="mx-auto max-w-2xl text-center mb-16">
           <h2 className="text-sm font-semibold tracking-widest uppercase text-zinc-500 dark:text-zinc-400">
             Sources
