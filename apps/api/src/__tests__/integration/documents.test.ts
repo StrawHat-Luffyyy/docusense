@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   s3: {
     createPresignedPutUrl: vi.fn(),
     getObjectSize: vi.fn(),
+    copyObject: vi.fn(),
     deleteObject: vi.fn(),
   },
 }));
@@ -81,6 +82,8 @@ beforeEach(() => {
   }
   mocks.s3.createPresignedPutUrl.mockResolvedValue("https://storage/put");
   mocks.s3.getObjectSize.mockResolvedValue(1000);
+  mocks.s3.copyObject.mockResolvedValue(undefined);
+  mocks.s3.deleteObject.mockResolvedValue(undefined);
   signIn();
 });
 
@@ -239,7 +242,7 @@ describe("upload and process", () => {
       .send(body);
     expect(res.status).toBe(200);
     expect(mocks.s3.createPresignedPutUrl).toHaveBeenCalledWith(
-      `${TENANT}/documents/${res.body.documentId}/.._my_report.pdf`,
+      `uploads/${TENANT}/documents/${res.body.documentId}/.._my_report.pdf`,
       "application/pdf",
       1234,
     );
@@ -305,6 +308,66 @@ describe("upload and process", () => {
     expect(JSON.stringify(res.body)).not.toContain("secret-host");
     expect(storedDocument().status).toBe("FAILED");
     expect(storedDocument().processingError).toMatch(/retry/);
+  });
+
+  describe("a file that was just uploaded", () => {
+    // The upload link still works at this point, so the key it writes to must
+    // not be the one that is read, shown and shared
+    const finalKey = `${TENANT}/documents/${DOC}/report.pdf`;
+    const uploadKey = `uploads/${finalKey}`;
+    beforeEach(() => seedDocument({ storageKey: uploadKey }));
+
+    it("is copied out of reach of the upload link before it is read", async () => {
+      mocks.enqueue.mockImplementation(async () => {
+        expect(mocks.s3.copyObject.mock.calls).toEqual([[uploadKey, finalKey]]);
+      });
+      expect((await process()).status).toBe(202);
+      expect(mocks.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ storageKey: finalKey }),
+      );
+      expect(storedDocument().storageKey).toBe(finalKey);
+      expect(mocks.s3.deleteObject.mock.calls).toEqual([[uploadKey]]);
+
+      // A retry reads the same copy, whatever was uploaded since
+      storedDocument().status = "FAILED";
+      expect((await process()).status).toBe(202);
+      expect(mocks.s3.copyObject).toHaveBeenCalledTimes(1);
+    });
+
+    it("can be retried when the copy fails", async () => {
+      mocks.s3.copyObject.mockRejectedValueOnce(new Error("storage is down"));
+      expect((await process()).status).toBe(503);
+      expect(storedDocument()).toMatchObject({
+        status: "FAILED",
+        storageKey: uploadKey,
+      });
+      expect((await process()).status).toBe(202);
+    });
+
+    it("leaves no copy behind when the document is deleted meanwhile", async () => {
+      mocks.s3.copyObject.mockImplementation(async () => {
+        await request(app).delete(`/api/documents/${DOC}`);
+        mocks.s3.deleteObject.mockClear();
+      });
+      expect((await process()).status).toBe(404);
+      expect(mocks.s3.deleteObject).toHaveBeenCalledWith(finalKey);
+      expect(mocks.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("is found by a delete that started before the copy", async () => {
+      // Processing starts right after the delete has loaded the document
+      const { updateMany } = fake.db.document;
+      vi.spyOn(fake.db.document, "updateMany").mockImplementationOnce(
+        async (args: any) => {
+          expect((await process()).status).toBe(202);
+          mocks.s3.deleteObject.mockClear();
+          return updateMany(args);
+        },
+      );
+      const res = await request(app).delete(`/api/documents/${DOC}`);
+      expect(res.status).toBe(200);
+      expect(mocks.s3.deleteObject).toHaveBeenCalledWith(finalKey);
+    });
   });
 
   it.each([

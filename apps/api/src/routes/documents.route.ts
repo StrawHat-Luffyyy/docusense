@@ -24,6 +24,13 @@ import { logger } from "../utils/logger.js";
 
 export const documentsRouter = express.Router();
 
+/**
+ * Browsers upload to a key under this prefix. The upload link keeps working for
+ * 10 minutes, so the file is copied out of its reach before it is read.
+ * Whatever is still here after that can be expired by a rule on the bucket.
+ */
+const UPLOAD_PREFIX = "uploads/";
+
 const uploadInitSchema = z.object({
   filename: z
     .string("Filename is required")
@@ -76,7 +83,7 @@ documentsRouter.post(
       const tenantId = req.tenantId!;
       const documentId = randomUUID();
       const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, "_");
-      const storageKey = `${tenantId}/documents/${documentId}/${sanitizedFilename}`;
+      const storageKey = `${UPLOAD_PREFIX}${tenantId}/documents/${documentId}/${sanitizedFilename}`;
 
       const uploadUrl = await s3Service.createPresignedPutUrl(
         storageKey,
@@ -138,6 +145,10 @@ documentsRouter.post(
         req.tenantId!,
       );
       const { id, storageKey } = document;
+      const isUpload = storageKey.startsWith(UPLOAD_PREFIX);
+      const finalKey = isUpload
+        ? storageKey.slice(UPLOAD_PREFIX.length)
+        : storageKey;
       // Only one request can move a document out of these states
       const startable: Prisma.DocumentWhereInput = {
         id,
@@ -174,26 +185,49 @@ documentsRouter.post(
 
       const claimed = await db.document.updateMany({
         where: startable,
-        data: { status: "PROCESSING", processingError: null },
+        data: {
+          status: "PROCESSING",
+          processingError: null,
+          storageKey: finalKey,
+        },
       });
       if (claimed.count === 0) throw alreadyStarted;
 
+      let isCopied = false;
       try {
+        // Only after the claim: a second request could copy a replaced file
+        if (isUpload) await s3Service.copyObject(storageKey, finalKey);
+        isCopied = true;
+        const isKept = await db.document.count({
+          where: { id, status: "PROCESSING" },
+        });
+        if (!isKept) {
+          // Deleted meanwhile, maybe before the copy was there to be removed
+          await s3Service.deleteObject(finalKey);
+          throw new AppError(404, "Document not found", "NOT_FOUND");
+        }
         await enqueueDocumentProcessing({
           documentId: id,
           tenantId: document.organizationId,
-          storageKey,
+          storageKey: finalKey,
         });
       } catch (error) {
+        if (error instanceof AppError) throw error;
         logger.error({ err: error, documentId: id }, "Failed to enqueue");
         await db.document.updateMany({
           where: { id, status: "PROCESSING" },
           data: {
             status: "FAILED",
             processingError: "Processing could not be started. Please retry.",
+            ...(!isCopied && { storageKey }),
           },
         });
         throw new AppError(503, "Queue unavailable", "QUEUE_UNAVAILABLE");
+      }
+      if (isUpload) {
+        await s3Service.deleteObject(storageKey).catch((err) => {
+          logger.warn({ err, documentId: id }, "Upload copy was not removed");
+        });
       }
 
       res.status(202).json({
@@ -339,6 +373,12 @@ documentsRouter.delete(
         where: { id },
         data: { status: "DELETED" },
       });
+      // Starting the processing moves the file, so look only now where it is
+      const { storageKey } =
+        (await db.document.findUnique({
+          where: { id },
+          select: { storageKey: true },
+        })) ?? document;
 
       // 2. Delete vectors from Pinecone (mandatory, abort on failure)
       try {
@@ -368,10 +408,10 @@ documentsRouter.delete(
 
       // 3. Best-effort S3 cleanup, does not block DB deletion if this fails
       try {
-        await s3Service.deleteObject(document.storageKey);
+        await s3Service.deleteObject(storageKey);
       } catch (s3Error) {
         logger.error(
-          { err: s3Error, documentId: id, storageKey: document.storageKey },
+          { err: s3Error, documentId: id, storageKey },
           "Failed to delete S3 object, continuing with DB deletion",
         );
       }
