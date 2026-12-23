@@ -1,121 +1,122 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // --- Mocks ---
+const mockExecuteRaw = vi.fn();
 const mockFindUnique = vi.fn();
-const mockUpsert = vi.fn();
+const mockUpdateMany = vi.fn();
 
 vi.mock("../../config/database.js", () => ({
   db: {
-    tenantUsage: {
-      findUnique: mockFindUnique,
-      upsert: mockUpsert,
-    },
+    $executeRaw: mockExecuteRaw,
+    tenantUsage: { findUnique: mockFindUnique, updateMany: mockUpdateMany },
   },
 }));
 
 const { usageService } = await import("../../services/usage.service.js");
 
 const TENANT_ID = "tenant-abc-123";
+const PERIOD_START = new Date("2026-03-01T00:00:00.000Z");
 
 describe("usageService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ now: new Date("2026-03-15T10:00:00.000Z") });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe("checkAndIncrementQuery", () => {
-    it("should return true and increment when under limit", async () => {
-      mockFindUnique.mockResolvedValue({
-        tenantId: TENANT_ID,
-        queryCount: 50,
-        documentCount: 5,
+    it("allows the question when the statement changed a row", async () => {
+      mockExecuteRaw.mockResolvedValue(1);
+
+      expect(await usageService.checkAndIncrementQuery(TENANT_ID)).toBe(true);
+    });
+
+    it("refuses when the statement changed nothing", async () => {
+      mockExecuteRaw.mockResolvedValue(0);
+
+      expect(await usageService.checkAndIncrementQuery(TENANT_ID)).toBe(false);
+    });
+
+    it("uses a single statement with the UTC month and the limit", async () => {
+      mockExecuteRaw.mockResolvedValue(1);
+
+      await usageService.checkAndIncrementQuery(TENANT_ID);
+
+      expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
+      const values = mockExecuteRaw.mock.calls[0].slice(1);
+      expect(values).toContain(TENANT_ID);
+      expect(values).toContainEqual(PERIOD_START);
+      expect(values).toContain(usageService.QUERY_LIMIT);
+      expect(mockFindUnique).not.toHaveBeenCalled();
+    });
+
+    it("throws on a database error instead of reporting the limit", async () => {
+      mockExecuteRaw.mockRejectedValue(new Error("DB connection failed"));
+
+      await expect(
+        usageService.checkAndIncrementQuery(TENANT_ID),
+      ).rejects.toThrow("DB connection failed");
+    });
+  });
+
+  describe("refundQuery", () => {
+    it("only lowers a positive count of the current month", async () => {
+      mockUpdateMany.mockResolvedValue({ count: 1 });
+
+      await usageService.refundQuery(TENANT_ID);
+
+      expect(mockUpdateMany).toHaveBeenCalledWith({
+        where: {
+          tenantId: TENANT_ID,
+          queryCount: { gt: 0 },
+          periodStart: { gte: PERIOD_START },
+        },
+        data: { queryCount: { decrement: 1 } },
       });
-      mockUpsert.mockResolvedValue({});
-
-      const result = await usageService.checkAndIncrementQuery(TENANT_ID);
-
-      expect(result).toBe(true);
-      expect(mockUpsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { tenantId: TENANT_ID },
-          update: { queryCount: { increment: 1 } },
-        }),
-      );
-    });
-
-    it("should return false when at the limit", async () => {
-      mockFindUnique.mockResolvedValue({
-        tenantId: TENANT_ID,
-        queryCount: 100,
-        documentCount: 5,
-      });
-
-      const result = await usageService.checkAndIncrementQuery(TENANT_ID);
-
-      expect(result).toBe(false);
-      expect(mockUpsert).not.toHaveBeenCalled();
-    });
-
-    it("should return false when over the limit", async () => {
-      mockFindUnique.mockResolvedValue({
-        tenantId: TENANT_ID,
-        queryCount: 150,
-        documentCount: 5,
-      });
-
-      const result = await usageService.checkAndIncrementQuery(TENANT_ID);
-
-      expect(result).toBe(false);
-    });
-
-    it("should create usage record for new tenants", async () => {
-      mockFindUnique.mockResolvedValue(null);
-      mockUpsert.mockResolvedValue({});
-
-      const result = await usageService.checkAndIncrementQuery(TENANT_ID);
-
-      expect(result).toBe(true);
-      expect(mockUpsert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          create: expect.objectContaining({
-            tenantId: TENANT_ID,
-            queryCount: 1,
-          }),
-        }),
-      );
-    });
-
-    it("should return false on database error", async () => {
-      mockFindUnique.mockRejectedValue(new Error("DB connection failed"));
-
-      const result = await usageService.checkAndIncrementQuery(TENANT_ID);
-
-      expect(result).toBe(false);
     });
   });
 
   describe("getTenantUsage", () => {
-    it("should return usage data for existing tenant", async () => {
-      const usage = {
-        tenantId: TENANT_ID,
+    it("returns the count of the current month", async () => {
+      mockFindUnique.mockResolvedValue({
         queryCount: 42,
         documentCount: 7,
-      };
-      mockFindUnique.mockResolvedValue(usage);
+        periodStart: new Date("2026-03-04T12:00:00.000Z"),
+      });
 
-      const result = await usageService.getTenantUsage(TENANT_ID);
-
-      expect(result).toEqual(usage);
-      expect(mockFindUnique).toHaveBeenCalledWith({
-        where: { tenantId: TENANT_ID },
+      expect(await usageService.getTenantUsage(TENANT_ID)).toEqual({
+        queryCount: 42,
+        documentCount: 7,
+        queryLimit: usageService.QUERY_LIMIT,
+        periodStart: PERIOD_START,
       });
     });
 
-    it("should return null for non-existent tenant", async () => {
+    it("returns zero questions when the stored count is from last month", async () => {
+      mockFindUnique.mockResolvedValue({
+        queryCount: 100,
+        documentCount: 7,
+        periodStart: new Date("2026-02-01T00:00:00.000Z"),
+      });
+
+      expect(await usageService.getTenantUsage(TENANT_ID)).toMatchObject({
+        queryCount: 0,
+        documentCount: 7,
+        periodStart: PERIOD_START,
+      });
+    });
+
+    it("returns zeros when no row exists", async () => {
       mockFindUnique.mockResolvedValue(null);
 
-      const result = await usageService.getTenantUsage("non-existent");
-
-      expect(result).toBeNull();
+      expect(await usageService.getTenantUsage(TENANT_ID)).toEqual({
+        queryCount: 0,
+        documentCount: 0,
+        queryLimit: usageService.QUERY_LIMIT,
+        periodStart: PERIOD_START,
+      });
     });
   });
 });

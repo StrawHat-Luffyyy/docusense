@@ -1,46 +1,74 @@
+import { randomUUID } from "crypto";
 import { db } from "../config/database.js";
 import { logger } from "../utils/logger.js";
 
-const FREE_TIER_QUERY_LIMIT = 100;
+const QUERY_LIMIT = 100;
+
+/** First moment of the current UTC month */
+function currentPeriodStart(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
 
 export const usageService = {
-  /**
-   * Checks if the tenant has query credits remaining.
-   * If they do, it increments their count and returns true.
-   * If they don't, it returns false.
-   */
+  /** Questions a workspace may ask per UTC month */
+  QUERY_LIMIT,
 
+  /**
+   * Uses up one question. Returns false only when the monthly limit is
+   * reached, and throws when the usage could not be checked.
+   *
+   * One statement does the monthly reset, the check and the increment, so
+   * parallel requests cannot get past the limit.
+   */
   async checkAndIncrementQuery(tenantId: string): Promise<boolean> {
-    try {
-      const usage = await db.tenantUsage.findUnique({
-        where: { tenantId },
-      });
-      const currentCount = usage?.queryCount || 0;
-      if (currentCount >= FREE_TIER_QUERY_LIMIT) {
-        logger.warn({ tenantId }, "Tenant has exceeded query limit");
-        return false;
-      }
-      await db.tenantUsage.upsert({
-        where: { tenantId },
-        update: { queryCount: { increment: 1 } },
-        create: {
-          tenantId,
-          documentCount: 0,
-          queryCount: 1,
-        },
-      });
-      return true;
-    } catch (error) {
-      logger.error({ err: error, tenantId }, "Failed to check usage limits");
+    const periodStart = currentPeriodStart();
+    const now = new Date();
+
+    const updatedRows = await db.$executeRaw`
+      INSERT INTO "TenantUsage" AS u
+        ("id", "tenantId", "queryCount", "documentCount", "periodStart", "createdAt", "updatedAt")
+      VALUES (${randomUUID()}, ${tenantId}, 1, 0, ${periodStart}, ${now}, ${now})
+      ON CONFLICT ("tenantId") DO UPDATE SET
+        "queryCount" = CASE
+          WHEN u."periodStart" < EXCLUDED."periodStart" THEN 1
+          ELSE u."queryCount" + 1
+        END,
+        "periodStart" = GREATEST(u."periodStart", EXCLUDED."periodStart"),
+        "updatedAt" = EXCLUDED."updatedAt"
+      WHERE u."periodStart" < EXCLUDED."periodStart"
+        OR u."queryCount" < ${QUERY_LIMIT}`;
+
+    if (updatedRows === 0) {
+      logger.warn({ tenantId }, "Tenant has reached the monthly query limit");
       return false;
     }
+    return true;
   },
-  /**
-   * Simply fetches the current usage stats
-   */
-  async getTenantUsage(tenantId: string) {
-    return await db.tenantUsage.findUnique({
-      where: { tenantId },
+
+  /** Gives back a question that failed before any answer text was sent. */
+  async refundQuery(tenantId: string): Promise<void> {
+    await db.tenantUsage.updateMany({
+      where: {
+        tenantId,
+        queryCount: { gt: 0 },
+        periodStart: { gte: currentPeriodStart() },
+      },
+      data: { queryCount: { decrement: 1 } },
     });
+  },
+
+  /** Usage for the current UTC month. Zeros when nothing was used yet. */
+  async getTenantUsage(tenantId: string) {
+    const periodStart = currentPeriodStart();
+    const usage = await db.tenantUsage.findUnique({ where: { tenantId } });
+
+    return {
+      queryCount:
+        usage && usage.periodStart >= periodStart ? usage.queryCount : 0,
+      documentCount: usage?.documentCount ?? 0,
+      queryLimit: QUERY_LIMIT,
+      periodStart,
+    };
   },
 };
