@@ -117,7 +117,7 @@ export function AuthShell({ children, title, description }: AuthShellProps) {
         </div>
 
         <div className="relative z-10 text-sm text-zinc-500 font-medium opacity-0 animate-fade-in delay-300">
-          &copy; {new Date().getFullYear()} DocuSense Inc. All rights reserved.
+          &copy; {new Date().getFullYear()} DocuSense
         </div>
       </div>
 

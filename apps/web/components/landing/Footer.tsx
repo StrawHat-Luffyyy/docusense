@@ -1,6 +1,25 @@
 import React from "react";
 import Link from "next/link";
 import { Database } from "lucide-react";
+import { DOCS_URL, ISSUES_URL } from "./links";
+
+const columns = [
+  {
+    title: "Product",
+    links: [
+      { label: "Overview", href: "#product" },
+      { label: "How it works", href: "#how-it-works" },
+      { label: "Sources", href: "#sources" },
+    ],
+  },
+  {
+    title: "Resources",
+    links: [
+      { label: "Documentation", href: DOCS_URL },
+      { label: "Report an issue", href: ISSUES_URL },
+    ],
+  },
+];
 
 export function Footer() {
   return (
@@ -15,116 +34,37 @@ export function Footer() {
               </span>
             </Link>
             <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400 max-w-xs">
-              Search, reason over, and verify your organization&apos;s
+              Search, question, and verify your organization&apos;s
               knowledge.
             </p>
           </div>
 
           <div className="mt-16 grid grid-cols-2 gap-8 xl:col-span-3 xl:mt-0">
-            <div className="md:grid md:grid-cols-2 md:gap-8">
-              <div>
+            {columns.map((column) => (
+              <div key={column.title}>
                 <h3 className="text-sm font-semibold leading-6 text-zinc-900 dark:text-white">
-                  Product
+                  {column.title}
                 </h3>
                 <ul role="list" className="mt-6 space-y-4">
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Search
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Documents
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Security
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      API
-                    </Link>
-                  </li>
+                  {column.links.map((link) => (
+                    <li key={link.label}>
+                      <Link
+                        href={link.href}
+                        className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
+                      >
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
                 </ul>
               </div>
-              <div className="mt-10 md:mt-0">
-                <h3 className="text-sm font-semibold leading-6 text-zinc-900 dark:text-white">
-                  Resources
-                </h3>
-                <ul role="list" className="mt-6 space-y-4">
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Documentation
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Guides
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Contact
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="md:grid md:grid-cols-2 md:gap-8">
-              <div>
-                <h3 className="text-sm font-semibold leading-6 text-zinc-900 dark:text-white">
-                  Legal
-                </h3>
-                <ul role="list" className="mt-6 space-y-4">
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Privacy
-                    </Link>
-                  </li>
-                  <li>
-                    <Link
-                      href="#"
-                      className="text-sm leading-6 text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
-                    >
-                      Terms
-                    </Link>
-                  </li>
-                </ul>
-              </div>
-            </div>
+            ))}
           </div>
         </div>
 
         <div className="mt-16 flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800 pt-8 sm:mt-20">
           <p className="text-sm leading-5 text-zinc-500 dark:text-zinc-400">
-            &copy; 2026 DocuSense
+            &copy; {new Date().getFullYear()} DocuSense
           </p>
         </div>
       </div>
