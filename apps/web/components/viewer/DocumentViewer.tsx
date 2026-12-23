@@ -62,7 +62,7 @@ function DocumentViewer({
   return (
     <Modal
       onClose={onClose}
-      className="flex h-[calc(100dvh-2rem)] max-w-5xl flex-col gap-3 rounded-2xl border border-border bg-card p-4 text-foreground shadow-2xl animate-modal-in sm:p-5"
+      className="flex h-[calc(100dvh-2rem)] min-h-96 max-w-5xl flex-col gap-3 rounded-2xl border border-border bg-card p-4 text-foreground shadow-2xl animate-modal-in sm:p-5"
     >
       <div className="flex items-center justify-between gap-4">
         <ModalTitle

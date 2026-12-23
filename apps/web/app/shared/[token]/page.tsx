@@ -170,7 +170,7 @@ export default function SharedDocumentPage() {
         </div>
 
         {doc.includesFile && (
-          <div className="h-[80dvh] bg-card rounded-xl border border-border shadow-sm mb-4 p-3 sm:p-4">
+          <div className="has-[iframe]:h-[80dvh] bg-card rounded-xl border border-border shadow-sm mb-4 p-3 sm:p-4">
             <FilePreview
               id={token}
               filename={doc.filename}
