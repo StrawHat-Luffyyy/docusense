@@ -1,91 +1,138 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// Mock the Google Generative AI module — use class-style mock for constructor
-const mockBatchEmbedContents = vi.fn();
+// Uses the real Google SDK and only replaces the network, so these tests also
+// cover the request that is really sent and the SDK's retries.
+const mockFetch = vi.fn<typeof fetch>();
+vi.stubGlobal("fetch", mockFetch);
 
-vi.mock("@google/generative-ai", () => {
-  return {
-    GoogleGenerativeAI: class {
-      getGenerativeModel() {
-        return {
-          batchEmbedContents: mockBatchEmbedContents,
-        };
-      }
-    },
-  };
-});
-
-// Must import after mocks are set up
 const { embeddingService } =
   await import("../../services/embedding.service.js");
+const { aiConfig } = await import("../../config/ai.js");
 
-describe("embeddingService", () => {
+const SIZE = aiConfig.embeddingDimensions;
+
+/** Answers with one vector per requested text: [3, 4, 0, ...], length 5 */
+function answerWithVectors(size = SIZE) {
+  mockFetch.mockImplementation(async (_url, init) => {
+    const { requests } = JSON.parse(String(init?.body));
+    const values = new Array(size).fill(0);
+    values[0] = 3;
+    values[1] = 4;
+    return Response.json({ embeddings: requests.map(() => ({ values })) });
+  });
+}
+const sentRequests = (call: number) =>
+  JSON.parse(String(mockFetch.mock.calls[call][1]?.body)).requests;
+
+const errorResponse = (code: number) =>
+  Response.json({ error: { code, message: "try later" } }, { status: code });
+
+describe("embeddingService.createEmbeddings", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    mockFetch.mockReset();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  describe("createEmbeddings", () => {
-    it("should return embedding vectors for given texts", async () => {
-      const fakeEmbeddings = [
-        { values: [0.1, 0.2, 0.3] },
-        { values: [0.4, 0.5, 0.6] },
-      ];
-      mockBatchEmbedContents.mockResolvedValue({
-        embeddings: fakeEmbeddings,
-      });
+  it("asks the configured model for the configured size and task", async () => {
+    answerWithVectors();
 
-      const result = await embeddingService.createEmbeddings([
-        "Hello world",
-        "Test text",
-      ]);
+    await embeddingService.createEmbeddings(["Hello"], "RETRIEVAL_QUERY");
 
-      expect(result).toEqual([
-        [0.1, 0.2, 0.3],
-        [0.4, 0.5, 0.6],
-      ]);
-    });
+    expect(String(mockFetch.mock.calls[0][0])).toContain(
+      `models/${aiConfig.embeddingModel}:batchEmbedContents`,
+    );
+    expect(sentRequests(0)).toEqual([
+      expect.objectContaining({
+        content: expect.objectContaining({ parts: [{ text: "Hello" }] }),
+        taskType: "RETRIEVAL_QUERY",
+        outputDimensionality: SIZE,
+      }),
+    ]);
+  });
 
-    it("should call batchEmbedContents with correct request format", async () => {
-      mockBatchEmbedContents.mockResolvedValue({
-        embeddings: [{ values: [0.1] }],
-      });
+  it("normalizes vectors to length 1", async () => {
+    answerWithVectors();
 
-      await embeddingService.createEmbeddings(["Test"]);
+    const [vector] = await embeddingService.createEmbeddings(
+      ["Hello"],
+      "RETRIEVAL_DOCUMENT",
+    );
 
-      expect(mockBatchEmbedContents).toHaveBeenCalledWith({
-        requests: [
-          {
-            content: {
-              role: "user",
-              parts: [{ text: "Test" }],
-            },
-          },
-        ],
-      });
-    });
+    expect(vector).toHaveLength(SIZE);
+    expect(vector.slice(0, 2)).toEqual([0.6, 0.8]);
+    expect(Math.hypot(...vector)).toBeCloseTo(1);
+  });
 
-    it("should handle multiple texts in a single batch", async () => {
-      const texts = ["Text 1", "Text 2", "Text 3"];
-      mockBatchEmbedContents.mockResolvedValue({
-        embeddings: texts.map(() => ({ values: [0.1, 0.2] })),
-      });
+  it("sends at most 100 texts per request and keeps the order", async () => {
+    answerWithVectors();
+    const texts = Array.from({ length: 250 }, (_, i) => `text ${i}`);
 
-      const result = await embeddingService.createEmbeddings(texts);
+    const vectors = await embeddingService.createEmbeddings(
+      texts,
+      "RETRIEVAL_DOCUMENT",
+    );
 
-      expect(result).toHaveLength(3);
-      expect(mockBatchEmbedContents).toHaveBeenCalledTimes(1);
-      const call = mockBatchEmbedContents.mock.calls[0][0];
-      expect(call.requests).toHaveLength(3);
-    });
+    expect(vectors).toHaveLength(250);
+    const sent = mockFetch.mock.calls.map((_, i) => sentRequests(i));
+    expect(sent.map((requests) => requests.length)).toEqual([100, 100, 50]);
+    expect(sent.flat().map((r) => r.content.parts[0].text)).toEqual(texts);
+  });
 
-    it("should throw on API error", async () => {
-      mockBatchEmbedContents.mockRejectedValue(
-        new Error("Gemini API rate limit"),
-      );
+  it.each([429, 503])("tries again after a %i", async (status) => {
+    answerWithVectors();
+    mockFetch.mockResolvedValueOnce(errorResponse(status));
 
-      await expect(embeddingService.createEmbeddings(["fail"])).rejects.toThrow(
-        "Gemini API rate limit",
-      );
-    });
+    const result = embeddingService.createEmbeddings(
+      ["Hello"],
+      "RETRIEVAL_DOCUMENT",
+    );
+    await vi.runAllTimersAsync();
+
+    expect(await result).toHaveLength(1);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after a limited number of tries", async () => {
+    mockFetch.mockImplementation(async () => errorResponse(429));
+
+    const result = embeddingService.createEmbeddings(
+      ["Hello"],
+      "RETRIEVAL_DOCUMENT",
+    );
+    const expectation = expect(result).rejects.toMatchObject({ status: 429 });
+    await vi.runAllTimersAsync();
+
+    await expectation;
+    expect(mockFetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not repeat a request the API rejects", async () => {
+    mockFetch.mockImplementation(async () => errorResponse(400));
+
+    await expect(
+      embeddingService.createEmbeddings(["Hello"], "RETRIEVAL_DOCUMENT"),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains a vector of the wrong size", async () => {
+    answerWithVectors(3072);
+
+    await expect(
+      embeddingService.createEmbeddings(["Hello"], "RETRIEVAL_DOCUMENT"),
+    ).rejects.toThrow(`returned 3072 dimensions but EMBEDDING_DIMENSIONS is`);
+  });
+
+  it("refuses an answer with missing vectors", async () => {
+    mockFetch.mockImplementation(async () =>
+      Response.json({ embeddings: [{ values: new Array(SIZE).fill(1) }] }),
+    );
+
+    await expect(
+      embeddingService.createEmbeddings(["a", "b"], "RETRIEVAL_DOCUMENT"),
+    ).rejects.toThrow("returned 1 vectors for 2 texts");
   });
 });

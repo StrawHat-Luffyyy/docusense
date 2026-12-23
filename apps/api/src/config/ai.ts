@@ -1,3 +1,4 @@
+import { GoogleGenAI } from "@google/genai";
 import { env } from "./env.js";
 
 /**
@@ -10,3 +11,5 @@ export const aiConfig = {
   embeddingModel: env.GEMINI_EMBEDDING_MODEL,
   embeddingDimensions: env.EMBEDDING_DIMENSIONS,
 } as const;
+
+export const genAI = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
