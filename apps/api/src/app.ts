@@ -14,6 +14,7 @@ import { webhookRouter } from "./routes/webhooks.route.js";
 import { authRouter } from "./routes/auth.route.js";
 import { documentsRouter } from "./routes/documents.route.js";
 import { chatRouter } from "./routes/chat.route.js";
+import { conversationsRouter } from "./routes/conversations.route.js";
 import { publicRouter } from "./routes/public.route.js";
 import { usageRouter } from "./routes/usage.route.js";
 import { analyticsRouter } from "./routes/analytics.route.js";
@@ -78,6 +79,7 @@ export function createApp() {
   app.use("/api/auth", authRouter);
   app.use("/api/documents", documentsRouter);
   app.use("/api/chat", chatRouter); // rate limited inside, once the tenant is known
+  app.use("/api/conversations", conversationsRouter);
   app.use("/api/usage", usageRouter);
   app.use("/api/analytics", analyticsRouter);
 

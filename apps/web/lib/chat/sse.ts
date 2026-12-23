@@ -2,6 +2,7 @@ import type { Citation, RetrievalMetadata } from "@/lib/types";
 
 /** What the chat endpoint sends, one per `data:` event. */
 export type ChatEvent =
+  | { type: "conversation"; id: string }
   | { type: "text"; text: string }
   | { type: "citations"; citations: Citation[] }
   | { type: "metadata"; metadata: RetrievalMetadata }
@@ -42,10 +43,8 @@ export function parseChatEvent(data: string): ChatEvent | null {
   }
   if (typeof payload !== "object" || payload === null) return null;
 
-  const { text, citations, metadata, error, code } = payload as Record<
-    string,
-    unknown
-  >;
+  const { conversationId, text, citations, metadata, error, code } =
+    payload as Record<string, unknown>;
   if (error) {
     return {
       type: "error",
@@ -55,6 +54,9 @@ export function parseChatEvent(data: string): ChatEvent | null {
           : "Something went wrong while answering.",
       code: typeof code === "string" ? code : undefined,
     };
+  }
+  if (typeof conversationId === "string") {
+    return { type: "conversation", id: conversationId };
   }
   if (typeof text === "string") return { type: "text", text };
   if (Array.isArray(citations)) return { type: "citations", citations };

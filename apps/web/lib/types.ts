@@ -13,6 +13,8 @@ export interface DocumentItem {
   processingError?: string | null;
   isPublic: boolean;
   sharingToken: string | null;
+  /** The link opens the file itself. Older links only show its details. */
+  shareIncludesFile?: boolean;
   pageCount: number | null;
   chunkCount: number | null;
   sizeBytes: number | null;
@@ -53,6 +55,8 @@ export interface Citation {
   chunkId: string;
   contentPreview: string;
   score: number;
+  /** Set in a saved chat when the document is gone. The preview is then empty. */
+  isDeleted?: boolean;
 }
 
 export interface RetrievalMetadata {
@@ -86,4 +90,23 @@ export interface ChatMessage {
   metadata?: RetrievalMetadata;
   /** Set when status is "error". */
   error?: { message: string; canRetry: boolean };
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  /** Documents the chat is limited to. Empty means the whole workspace. */
+  documentIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedConversation extends ConversationSummary {
+  messages: {
+    id: string;
+    role: "USER" | "ASSISTANT";
+    content: string;
+    citations: Citation[] | null;
+    createdAt: string;
+  }[];
 }

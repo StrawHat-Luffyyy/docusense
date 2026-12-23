@@ -10,12 +10,13 @@ How DocuSense turns uploaded PDFs into answers with sources.
 4. [Embeddings](#embeddings)
 5. [Vector storage and tenant isolation](#vector-storage-and-tenant-isolation)
 6. [Answering a question](#answering-a-question)
-7. [Prompt](#prompt)
-8. [Streaming protocol](#streaming-protocol)
-9. [Citations](#citations)
-10. [Usage limit](#usage-limit)
-11. [Measuring retrieval quality](#measuring-retrieval-quality)
-12. [Known limits](#known-limits)
+7. [Saved chats](#saved-chats)
+8. [Prompt](#prompt)
+9. [Streaming protocol](#streaming-protocol)
+10. [Citations](#citations)
+11. [Usage limit](#usage-limit)
+12. [Measuring retrieval quality](#measuring-retrieval-quality)
+13. [Known limits](#known-limits)
 
 ## Overview
 
@@ -107,21 +108,36 @@ sequenceDiagram
     participant Pinecone
     participant PG as PostgreSQL
 
-    Client->>API: POST /api/chat { message, documentIds? }
+    Client->>API: POST /api/chat { message, conversationId?, documentIds? }
     API->>API: Sign-in, tenant, rate limit, validation
+    API->>PG: Load the chat and its last messages, check the chosen documents
     API->>PG: Use up one question of the monthly limit
+    opt Follow-up question
+        API->>Gemini: Rewrite it so that it can be searched on its own
+    end
     API->>Gemini: Embed the question
     API->>Pinecone: Top 3 in the tenant's namespace
     API->>PG: Read the chunks (tenant and INDEXED only)
-    API->>Gemini: Rules, sources and question
+    API->>Gemini: Rules, sources, earlier messages and question
     Gemini-->>Client: Text, passed on as SSE events
-    API-->>Client: citations, metadata, [DONE]
+    API-->>Client: citations, metadata
+    API->>PG: Save the question and answer
+    API-->>Client: [DONE]
 ```
 
-- `documentIds` (up to 20) narrows the search. It is applied in Pinecone and again in PostgreSQL, always together with the tenant.
+- `documentIds` (up to 20) narrows the search. It is applied in Pinecone and again in PostgreSQL, always together with the tenant. See [Saved chats](#saved-chats).
 - If nothing is found, a fixed text says so and the chat model is not called.
-- If the reader disconnects, generation stops.
+- If the reader disconnects, generation stops and the part written so far is saved.
 - Questions are not written to the logs.
+
+## Saved chats
+
+A chat is private to one user within one organization. Every query filters by both, and anybody else gets the same 404 as for an id that does not exist.
+
+- **Saving.** A question and its answer are saved together in one transaction, just before `[DONE]`. A question that fails before any answer text saves nothing. An answer that breaks off or is stopped is saved as far as it got. If saving fails, the reader still gets the answer and the failure is logged.
+- **Follow-ups.** The last 6 messages, at most 1,500 characters of each, are used. The chat model first rewrites the question so that it can be searched without the conversation. If that fails or takes longer than 5 seconds, the question is searched as it is. The first question of a chat needs no extra call.
+- **Chosen documents.** The list is stored with the chat. A follow-up without `documentIds` keeps it, and an empty list means the whole workspace. Documents that are gone are left out. If none is left the answer is `SCOPE_UNAVAILABLE`, never a search of the whole workspace.
+- **Deleted documents.** When a chat is opened, citations of documents that are gone have an empty `contentPreview` and `isDeleted: true`. The text of old answers stays.
 
 ## Prompt
 
@@ -136,23 +152,28 @@ File: AWS_Guide.pdf, page 12
 </source_3f9c…>
 ```
 
+Earlier messages can repeat document text, so they are wrapped the same way and the rules say that they are neither a source nor instructions. Their source numbers are removed, because `[1]` in an old answer means a different source than `[1]` now.
+
 This lowers the risk of prompt injection. It cannot rule it out.
 
 ## Streaming protocol
 
 Every event is one `data:` line. They arrive in this order:
 
-| Event     | Format                      |
-| --------- | --------------------------- |
-| Text      | `{"text": "..."}`, repeated |
-| Citations | `{"citations": [...]}`      |
-| Metadata  | `{"metadata": {...}}`       |
-| End       | `[DONE]`                    |
+| Event        | Format                      |
+| ------------ | --------------------------- |
+| Conversation | `{"conversationId": "..."}` |
+| Text         | `{"text": "..."}`, repeated |
+| Citations    | `{"citations": [...]}`      |
+| Metadata     | `{"metadata": {...}}`       |
+| End          | `[DONE]`                    |
 
 Errors look like `{"error": "...", "code": "..."}`. Before the first event they are a normal JSON response with a matching HTTP status. After it they are the last event, and `[DONE]` is not sent.
 
 | Code                | Status | Meaning                                  |
 | ------------------- | ------ | ---------------------------------------- |
+| `NOT_FOUND`         | 404    | No such chat for this user               |
+| `SCOPE_UNAVAILABLE` | 409    | No chosen document can be searched       |
 | `QUERY_LIMIT`       | 429    | The monthly limit is used up             |
 | `USAGE_UNAVAILABLE` | 503    | The limit could not be checked           |
 | `AI_OVERLOADED`     | 503    | Gemini is overloaded or rate limiting us |
@@ -193,5 +214,5 @@ The script runs the questions in `scripts/eval-dataset.json` through the same re
 
 - PDF only. Scanned PDFs without a text layer are refused, because there is no text recognition.
 - Tables and multi-column pages are read in the order the PDF stores them, which can mix columns.
-- Each question is answered on its own. Earlier messages are not sent to the model.
+- Only the last 6 messages of a chat are used for a follow-up.
 - There is no minimum similarity score, so weak matches are still passed to the model.

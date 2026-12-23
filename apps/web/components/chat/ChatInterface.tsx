@@ -1,24 +1,30 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { Message } from "@/components/chat/Message";
-import { useChatStream } from "@/hooks/useChatStream";
+import { ScopePicker } from "@/components/chat/ScopePicker";
+import { useChatStream, type ChatStreamOptions } from "@/hooks/useChatStream";
 
-interface ChatInterfaceProps {
-  /** Runs once the server has accepted a question. */
-  onAnswerStarted?: () => void;
+export interface ChatInterfaceProps extends Omit<
+  ChatStreamOptions,
+  "documentIds"
+> {
   /** True when the workspace has no documents to ask about. */
   isWorkspaceEmpty?: boolean;
 }
 
 export default function ChatInterface({
-  onAnswerStarted,
   isWorkspaceEmpty = false,
+  ...chat
 }: ChatInterfaceProps) {
+  const [documentIds, setDocumentIds] = useState(
+    chat.conversation?.documentIds ?? [],
+  );
   const { messages, isStreaming, send, stop, retry } = useChatStream({
-    onAnswerStarted,
+    ...chat,
+    documentIds,
   });
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
@@ -27,6 +33,9 @@ export default function ChatInterface({
   }, [messages]);
 
   const composer = { isStreaming, onSend: send, onStop: stop };
+  const scopePicker = (
+    <ScopePicker documentIds={documentIds} onChange={setDocumentIds} />
+  );
 
   if (messages.length === 0) {
     return (
@@ -53,12 +62,15 @@ export default function ChatInterface({
                 placeholder="Ask anything about your documents..."
                 {...composer}
               />
+              {!isWorkspaceEmpty && (
+                <div className="mt-4 text-left">{scopePicker}</div>
+              )}
             </div>
 
             {isWorkspaceEmpty && (
               <div className="mt-12 rounded-2xl border border-dashed border-white/10 p-6 text-center bg-white/5 max-w-lg mx-auto animate-in fade-in duration-300">
                 <p className="text-sm text-zinc-400">
-                  Upload a PDF document in the Knowledge Library to start asking
+                  Upload a document in the Knowledge Library to start asking
                   questions about it.
                 </p>
               </div>
@@ -86,6 +98,7 @@ export default function ChatInterface({
 
       <div className="border-t border-white/5 bg-zinc-950/80 backdrop-blur-md pt-4 pb-6">
         <div className="max-w-4xl mx-auto px-4 sm:px-6">
+          <div className="mb-3">{scopePicker}</div>
           <ChatComposer
             variant="compact"
             placeholder="Ask a follow-up..."
