@@ -5,7 +5,7 @@ export default function SignUpPage() {
   return (
     <AuthShell
       title="Get Started"
-      description="Create an account to start building your intelligent document repository."
+      description="Create an account to start asking questions about your documents."
     >
       <CustomSignUp />
     </AuthShell>

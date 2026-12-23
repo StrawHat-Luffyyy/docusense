@@ -5,7 +5,7 @@ export default function SignInPage() {
   return (
     <AuthShell
       title="Welcome back"
-      description="Sign in to continue chatting with your enterprise knowledge base."
+      description="Sign in to continue asking questions about your documents."
     >
       <CustomSignIn />
     </AuthShell>
