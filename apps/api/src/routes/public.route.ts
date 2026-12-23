@@ -88,7 +88,7 @@ publicRouter.get(
         },
       });
       if (!document || !hasFile(document)) {
-        throw new AppError(404, "This file is not shared", "NOT_FOUND");
+        throw new AppError(404, "This file is no longer shared", "NOT_FOUND");
       }
       res.json(
         await getFileAccess(document, { download: req.query.download === "1" }),

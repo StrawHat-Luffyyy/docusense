@@ -39,7 +39,11 @@ documentFileRouter.get(
         document.organizationId !== req.tenantId ||
         !hasFile(document)
       ) {
-        throw new AppError(404, "Document not found", "NOT_FOUND");
+        throw new AppError(
+          404,
+          "This document is not available. It may have been deleted.",
+          "NOT_FOUND",
+        );
       }
       res.json(
         await getFileAccess(document, { download: req.query.download === "1" }),

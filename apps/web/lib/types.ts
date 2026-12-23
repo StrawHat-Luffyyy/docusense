@@ -59,6 +59,14 @@ export interface Citation {
   isDeleted?: boolean;
 }
 
+/** A short-lived address of a stored file, from the /file endpoints. */
+export interface FileAccess {
+  url: string;
+  filename: string;
+  mimeType: string;
+  expiresAt: string;
+}
+
 export interface RetrievalMetadata {
   retrievalTimeMs: number;
   generationTimeMs: number;
