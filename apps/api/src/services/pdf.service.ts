@@ -1,52 +1,30 @@
-import { createRequire } from "module";
-import type PdfParse from "pdf-parse";
 import { logger } from "../utils/logger.js";
+import type { PdfFailure, PdfResult } from "./extract-pdf.thread.js";
+import { readInThread, type ThreadFailure } from "./extract-thread.js";
 
-const require = createRequire(import.meta.url);
-const pdfParse: typeof PdfParse = require("pdf-parse");
-
-interface TextItem {
-  str: string;
-  transform: number[];
-}
-
-/**
- * Joins text items the way pdf-parse does by default: a new line starts
- * whenever the vertical position changes.
- */
-function joinTextItems(items: TextItem[]): string {
-  let lastY: number | undefined;
-  let text = "";
-  for (const item of items) {
-    const y = item.transform[5];
-    text += lastY === y || !lastY ? item.str : `\n${item.str}`;
-    lastY = y;
-  }
-  // PostgreSQL cannot store NUL characters
-  return text.replaceAll("\0", "");
-}
+const PDF_LIMITS = { heapMb: 512, buffersMb: 300, timeoutMs: 120_000 };
+/** Twice the number of chunks a document may have */
+const MAX_PAGES = 10_000;
+/** More than a document may have. Only keeps the result small */
+const MAX_CHARACTERS = 10_000_000;
 
 /** Returns the text of every page. `pages[0]` is page 1. */
-export async function extractPdfPages(file: Buffer): Promise<string[]> {
-  const pages: string[] = [];
+export async function extractPdfPages(
+  file: Buffer,
+): Promise<{ pages: string[] } | ThreadFailure<PdfFailure>> {
+  const result = await readInThread<PdfResult, PdfFailure>(
+    "extract-pdf.thread",
+    { file, maxPages: MAX_PAGES, maxCharacters: MAX_CHARACTERS },
+    PDF_LIMITS,
+  );
+  if ("failure" in result) return result;
 
-  // pdf-parse only returns one long text without page breaks, so the pages are
-  // collected here. It skips a page that cannot be read without telling us.
-  const { numpages } = await pdfParse(file, {
-    pagerender: async (page) => {
-      const { items } = await page.getTextContent({
-        normalizeWhitespace: false,
-        disableCombineTextItems: false,
-      });
-      pages[page.pageNumber - 1] = joinTextItems(items);
-      return "";
-    },
-  });
-
-  const allPages = Array.from({ length: numpages }, (_, i) => pages[i] ?? "");
-  const unreadable = numpages - Object.keys(pages).length;
+  const { pages, unreadable } = result;
   if (unreadable > 0) {
-    logger.warn({ unreadable, numpages }, "Some PDF pages could not be read");
+    logger.warn(
+      { unreadable, numpages: pages.length },
+      "Some PDF pages could not be read",
+    );
   }
-  return allPages;
+  return { pages };
 }
