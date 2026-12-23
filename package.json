@@ -1,15 +1,18 @@
 {
   "name": "docusense",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Chat with your documents and get answers with source citations",
   "scripts": {
-    "dev": "turbo dev",
+    "dev": "turbo run dev dev:worker",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
     "prepare": "husky"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Krish Macwan",
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@11.3.0",
   "devDependencies": {
