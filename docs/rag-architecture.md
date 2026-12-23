@@ -62,6 +62,8 @@ Model names and the vector size are set in one place, `apps/api/src/config/ai.ts
 
 **Retries.** A job is tried up to 3 times with growing pauses. Chunk ids are `<documentId>_<index>`, so every attempt writes the same ids. The status stays `PROCESSING` between attempts and becomes `FAILED` only after the last one. A file that can never work (wrong content, damaged, password protected, no text, too large) fails at once. `processingError` holds a readable reason, never a raw error message. `POST /api/documents/:id/process` also retries a `FAILED` document. It adds a new job, so the old failed one does not get in the way.
 
+**Replaced files.** An upload link works for 10 minutes and can be used more than once. So the browser uploads to a key under `uploads/`, and `/process` first copies the file to the key it is read, shown and shared from. A late upload can only leave an unused file under `uploads/`. A lifecycle rule on the bucket that expires that prefix after 2 days removes those.
+
 **Abandoned uploads.** A document stays `PENDING` until its file has arrived and processing starts. If that has not happened after 24 hours, the row, the file and its place in the document count are removed the next time somebody in the workspace loads the document list.
 
 **Deleting during processing.** The delete route sets the status to `DELETED` before it removes anything, and the worker only finishes a document that is still `PROCESSING`. So either the route sees all vectors, or the worker notices the delete and removes what it wrote.
