@@ -56,6 +56,8 @@ export const errorHandler = (
   next: NextFunction,
 ) => {
   const { status, error, code } = toClientError(err);
+  // The body parser attaches the whole request, up to 1 MB and maybe private
+  if (err instanceof Error && "body" in err) delete err.body;
 
   logger[status >= 500 ? "error" : "warn"](
     { err, status, correlationId: req.headers["x-correlation-id"] },

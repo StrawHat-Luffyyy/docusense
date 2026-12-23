@@ -8,7 +8,7 @@ import {
   injectTenantContext,
 } from "../middleware/auth.middleware.js";
 import { rateLimiters } from "../middleware/rateLimit.middleware.js";
-import { validateBody } from "../middleware/validate.js";
+import { validateBody, withoutNul } from "../middleware/validate.js";
 import {
   chatService,
   HISTORY_MESSAGES,
@@ -28,7 +28,7 @@ const NOTHING_FOUND_IN_SCOPE =
   "I could not find anything about that in the documents this chat is limited to. Try rephrasing the question, or choose other documents.";
 
 const chatBodySchema = z.object({
-  message: z.string().trim().min(1).max(4000),
+  message: z.string().overwrite(withoutNul).trim().min(1).max(4000),
   conversationId: z.uuid().optional(),
   documentIds: z.array(z.uuid()).max(20).optional(),
 });

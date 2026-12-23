@@ -270,6 +270,15 @@ describe("upload and process", () => {
     expect(fake.rows("document")[0].mimeType).toBe(contentType);
   });
 
+  it.each([".", "..", "..."])("stores a file named %s", async (filename) => {
+    const res = await request(app)
+      .post("/api/documents/upload/init")
+      .send({ filename, contentType: "text/plain", sizeBytes: 10 });
+    expect(res.body.storageKey).toBe(
+      `uploads/${TENANT}/documents/${res.body.documentId}/_`,
+    );
+  });
+
   it("queues a failed document again and clears its error", async () => {
     seedDocument({ status: "FAILED", processingError: "old" });
     expect((await process()).status).toBe(202);
@@ -582,6 +591,40 @@ describe("public links", () => {
     signIn();
     await share(false);
     expect((await request(app).get(path)).status).toBe(404);
+  });
+
+  it("does not bring back a link that is revoked at the same moment", async () => {
+    const share = (isPublic: boolean) =>
+      request(app).patch(`/api/documents/${DOC}/share`).send({ isPublic });
+    seedDocument({ isPublic: true, sharingToken: "leaked" });
+    // The revoke finishes after the other request has read the document
+    const { updateMany } = fake.db.document;
+    const update = vi
+      .spyOn(fake.db.document, "updateMany")
+      .mockImplementationOnce(async (args: any) => {
+        expect((await share(false)).status).toBe(200);
+        return updateMany(args);
+      });
+
+    expect((await share(true)).status).toBe(409);
+    expect(storedDocument()).toMatchObject({
+      isPublic: false,
+      sharingToken: null,
+    });
+    update.mockRestore();
+  });
+});
+
+describe("signing in", () => {
+  it("asks Clerk at most 20 times a minute for one user", async () => {
+    const results: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      // A new workspace each time does not help
+      mocks.auth.mockReturnValue({ userId: "user_a", orgId: `org_${i}` });
+      results.push((await request(app).post("/api/auth/sync").send({})).status);
+    }
+    expect(results.filter((status) => status === 200)).toHaveLength(20);
+    expect(results.at(-1)).toBe(429);
   });
 });
 

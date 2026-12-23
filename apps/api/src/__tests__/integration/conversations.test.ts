@@ -228,7 +228,7 @@ describe("PATCH and DELETE /api/conversations/:id", () => {
     const res = await call([
       "patch",
       `/api/conversations/${CHAT}`,
-      { title: "  Upload limits " },
+      { title: "  Upload\0 limits " },
     ]);
     expect(res.status).toBe(200);
     expect(res.body.conversation.title).toBe("Upload limits");
