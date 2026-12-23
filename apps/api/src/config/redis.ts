@@ -10,6 +10,8 @@ export function getRedisConnectionOptions() {
     port: Number(url.port || 6379),
     username: decodeURIComponent(url.username) || undefined,
     password: decodeURIComponent(url.password) || undefined,
+    // redis://host:6379/2 means database 2, for the queue as well
+    db: Number(url.pathname.slice(1)) || 0,
     ...(url.protocol === "rediss:" && { tls: {} }),
 
     // BullMQ requirements
