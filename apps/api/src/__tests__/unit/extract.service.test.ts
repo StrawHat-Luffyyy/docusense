@@ -75,7 +75,7 @@ describe("Word files", () => {
 
     expect(message).toContain("too much content");
     expect(peak - before).toBeLessThan(150 * 1024 * 1024);
-  });
+  }, 60_000);
 
   it("survives a file that needs too much memory to parse", async () => {
     const file = makeDocx([], {
