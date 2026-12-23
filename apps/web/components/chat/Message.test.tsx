@@ -1,7 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import { Message } from "@/components/chat/Message";
+import { DocumentViewerProvider } from "@/components/viewer/DocumentViewer";
+import { fakeApi } from "@/test/fakeApi";
 import type { ChatMessage, Citation } from "@/lib/types";
 
 const citation: Citation = {
@@ -22,19 +25,29 @@ const answer = (patch: Partial<ChatMessage>): ChatMessage => ({
   ...patch,
 });
 
-test("numbers with a source become buttons that open its details", async () => {
+test("numbers with a source become buttons that open the document", async () => {
+  fakeApi({ "GET /api/documents/d1/file": () => new Promise(() => {}) });
   render(
-    <Message
-      message={answer({ content: "It grew [1], see [7].", citations: [citation] })}
-    />,
+    <QueryClientProvider client={new QueryClient()}>
+      <DocumentViewerProvider>
+        <Message
+          message={answer({
+            content: "It grew [1], see [7].",
+            citations: [citation],
+          })}
+        />
+      </DocumentViewerProvider>
+    </QueryClientProvider>,
   );
   expect(screen.getByText(/see \[7\]/)).toBeInTheDocument();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Source 1: report.pdf" }),
-  );
-  expect(screen.getByRole("dialog")).toHaveTextContent("Revenue grew.");
+  const source = screen.getByRole("button", { name: "Source 1: report.pdf" });
+  await userEvent.click(source);
+  const dialog = screen.getByRole("dialog", { name: "report.pdf" });
+  expect(dialog).toHaveTextContent("Cited passage, page 4");
+  expect(dialog).toHaveTextContent("Revenue grew.");
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await waitFor(() => expect(source).toHaveFocus());
 });
 
 test("an interrupted answer says so and offers a retry", async () => {

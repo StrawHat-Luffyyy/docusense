@@ -13,7 +13,10 @@ import { apiClient } from "@/lib/api/client";
 import { getErrorMessage } from "@/lib/api/errors";
 import type { DocumentItem } from "@/lib/types";
 
-type ShareState = Pick<DocumentItem, "isPublic" | "sharingToken">;
+type ShareState = Pick<
+  DocumentItem,
+  "isPublic" | "sharingToken" | "shareIncludesFile"
+>;
 
 interface ShareModalProps {
   document: Pick<DocumentItem, "id" | "filename"> & ShareState;
@@ -26,28 +29,31 @@ export default function ShareModal({
   onClose,
   onShareChange,
 }: ShareModalProps) {
-  const [{ isPublic, sharingToken }, setShare] = useState<ShareState>(doc);
+  const [{ isPublic, sharingToken, shareIncludesFile }, setShare] =
+    useState<ShareState>(doc);
   const [isLoading, setIsLoading] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const shareUrl = `${window.location.origin}/shared/${sharingToken}`;
 
-  const toggleShare = async () => {
+  /** Turning it on also shares the file, for a link that only showed details. */
+  const setSharing = async (turnOn: boolean) => {
     setIsLoading(true);
     try {
       const response = await apiClient.patch<{ document: ShareState }>(
         `/api/documents/${doc.id}/share`,
-        { isPublic: !isPublic },
+        { isPublic: turnOn },
       );
       const share = {
         isPublic: response.data.document.isPublic,
         sharingToken: response.data.document.sharingToken,
+        shareIncludesFile: response.data.document.shareIncludesFile,
       };
       setShare(share);
       onShareChange(share);
       toast.success(
         share.isPublic
-          ? "Link sharing is on."
+          ? "Anyone with the link can now open the document."
           : "Link sharing is off. The old link no longer works.",
       );
     } catch (error) {
@@ -101,8 +107,11 @@ export default function ShareModal({
             Public Access
           </p>
           <ModalDescription className="text-xs text-muted-foreground">
-            Anyone with the link can see this document&apos;s details, such as
-            its name, size and workspace. They can&apos;t open the file itself.
+            {!isPublic
+              ? "Nobody outside your workspace can see this document. Turn this on to create a link that lets anyone open and download it, without an account."
+              : shareIncludesFile
+                ? "Anyone with the link can open and download this document, without an account. They also see its details, such as its size, dates and workspace name."
+                : "Anyone with the link can see this document's details, such as its name, size and workspace. They can't open the file itself."}
           </ModalDescription>
         </div>
         <button
@@ -110,7 +119,7 @@ export default function ShareModal({
           role="switch"
           aria-checked={isPublic}
           aria-labelledby="public-access-label"
-          onClick={toggleShare}
+          onClick={() => setSharing(!isPublic)}
           disabled={isLoading}
           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 ${isPublic ? "bg-primary" : "bg-muted-foreground/30"}`}
         >
@@ -146,6 +155,28 @@ export default function ShareModal({
               {copied ? "Copied!" : "Copy"}
             </button>
           </div>
+          {shareIncludesFile ? (
+            <p className="text-xs text-muted-foreground">
+              If you turn sharing off, the link stops working at once. A file
+              that someone just opened can stay reachable for up to 5 more
+              minutes, and copies they downloaded stay with them.
+            </p>
+          ) : (
+            <div className="rounded-xl border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+              <p>
+                You can share the file too. Everyone who already has this link
+                will then be able to open and download it.
+              </p>
+              <button
+                type="button"
+                onClick={() => setSharing(true)}
+                disabled={isLoading}
+                className="mt-2 rounded-lg border border-border bg-muted px-3 py-1.5 font-medium text-foreground hover:bg-muted/80 transition disabled:opacity-50"
+              >
+                Also share the file
+              </button>
+            </div>
+          )}
         </div>
       )}
 

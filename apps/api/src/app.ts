@@ -13,6 +13,7 @@ import { redis } from "./config/redis.js";
 import { webhookRouter } from "./routes/webhooks.route.js";
 import { authRouter } from "./routes/auth.route.js";
 import { documentsRouter } from "./routes/documents.route.js";
+import { documentFileRouter } from "./routes/documentFile.route.js";
 import { chatRouter } from "./routes/chat.route.js";
 import { conversationsRouter } from "./routes/conversations.route.js";
 import { publicRouter } from "./routes/public.route.js";
@@ -78,6 +79,7 @@ export function createApp() {
   app.use("/api/public", publicRouter);
   app.use("/api/auth", authRouter);
   app.use("/api/documents", documentsRouter);
+  app.use("/api/documents", documentFileRouter);
   app.use("/api/chat", chatRouter); // rate limited inside, once the tenant is known
   app.use("/api/conversations", conversationsRouter);
   app.use("/api/usage", usageRouter);

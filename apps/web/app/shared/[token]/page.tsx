@@ -13,15 +13,18 @@ import {
   Building,
   Globe,
 } from "lucide-react";
+import { FilePreview } from "@/components/viewer/FilePreview";
 import { API_BASE_URL } from "@/lib/api/client";
 import {
   ApiError,
   getErrorMessage,
   NETWORK_ERROR_MESSAGE,
+  parseErrorBody,
 } from "@/lib/api/errors";
 import { STATUS_STYLES } from "@/lib/documentStatus";
+import { fileTypeLabel } from "@/lib/fileTypes";
 import { formatBytes, formatDateTime } from "@/lib/format";
-import type { DocumentStatus } from "@/lib/types";
+import type { DocumentStatus, FileAccess } from "@/lib/types";
 
 interface SharedDoc {
   filename: string;
@@ -35,6 +38,26 @@ interface SharedDoc {
   updatedAt: string;
   indexedAt: string | null;
   workspaceName: string;
+  /** Older links only share the details above. */
+  includesFile?: boolean;
+}
+
+/** Without apiClient: a visitor has no session, and must not need one. */
+async function getShared<T>(token: string, path = ""): Promise<T> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/public/documents/${encodeURIComponent(token)}${path}`,
+    { cache: "no-store" },
+  ).catch(() => {
+    throw new ApiError(NETWORK_ERROR_MESSAGE);
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiError(
+      parseErrorBody(body).message ?? "Could not load this document.",
+      response.status,
+    );
+  }
+  return body as T;
 }
 
 function MetadataRow({
@@ -70,22 +93,14 @@ export default function SharedDocumentPage() {
 
     const fetchDocument = async () => {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/public/documents/${encodeURIComponent(token)}`,
-          { cache: "no-store" },
-        ).catch(() => {
-          throw new ApiError(NETWORK_ERROR_MESSAGE);
-        });
-        if (response.status === 404) {
-          throw new ApiError(
-            "This link is not valid, or sharing was turned off.",
-          );
-        }
-        if (!response.ok) throw new Error(`Status ${response.status}`);
-        const data = await response.json();
+        const data = await getShared<{ document: SharedDoc }>(token);
         setDoc(data.document);
       } catch (err) {
-        setError(getErrorMessage(err, "Could not load this document."));
+        setError(
+          err instanceof ApiError && err.status === 404
+            ? "This link is not valid, or sharing was turned off."
+            : getErrorMessage(err, "Could not load this document."),
+        );
       } finally {
         setLoading(false);
       }
@@ -120,12 +135,11 @@ export default function SharedDocumentPage() {
     );
   }
 
-  const mimeLabel =
-    doc.mimeType === "application/pdf" ? "PDF Document" : doc.mimeType;
-
   return (
     <div className="min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-2xl mx-auto">
+      <div
+        className={`${doc.includesFile ? "max-w-4xl" : "max-w-2xl"} mx-auto`}
+      >
         {/* Header Card */}
         <div className="bg-card overflow-hidden shadow-sm rounded-xl border border-border mb-4">
           <div className="px-6 py-5 border-b border-border bg-background">
@@ -155,6 +169,21 @@ export default function SharedDocumentPage() {
           </div>
         </div>
 
+        {doc.includesFile && (
+          <div className="has-[iframe]:h-[80dvh] bg-card rounded-xl border border-border shadow-sm mb-4 p-3 sm:p-4">
+            <FilePreview
+              id={token}
+              filename={doc.filename}
+              getFile={({ download }) =>
+                getShared<FileAccess>(
+                  token,
+                  download ? "/file?download=1" : "/file",
+                )
+              }
+            />
+          </div>
+        )}
+
         {/* Document Details */}
         <div className="bg-card rounded-xl border border-border shadow-sm mb-4">
           <div className="px-6 py-3 border-b border-border">
@@ -166,18 +195,20 @@ export default function SharedDocumentPage() {
             <MetadataRow
               icon={FileText}
               label="Document Type"
-              value={mimeLabel}
+              value={fileTypeLabel(doc.mimeType)}
             />
             <MetadataRow
               icon={HardDrive}
               label="File Size"
               value={formatBytes(doc.sizeBytes)}
             />
-            <MetadataRow
-              icon={FileText}
-              label="Pages"
-              value={doc.pageCount ? String(doc.pageCount) : "Unknown"}
-            />
+            {doc.mimeType === "application/pdf" && (
+              <MetadataRow
+                icon={FileText}
+                label="Pages"
+                value={doc.pageCount ? String(doc.pageCount) : "Unknown"}
+              />
+            )}
             <MetadataRow
               icon={Layers}
               label="Knowledge Chunks"

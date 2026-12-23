@@ -45,13 +45,28 @@ export const s3Service = {
     });
   },
 
-  async getPresignedGetUrl(key: string): Promise<string> {
+  /**
+   * The type and disposition are part of the signature, so they win over
+   * whatever is stored with the object, and the reader cannot change them.
+   */
+  async createPresignedGetUrl(
+    key: string,
+    options: {
+      contentType: string;
+      contentDisposition: string;
+      expiresInSec: number;
+    },
+  ): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: env.AWS_S3_BUCKET,
       Key: key,
+      ResponseContentType: options.contentType,
+      ResponseContentDisposition: options.contentDisposition,
+      ResponseCacheControl: "private, no-store",
     });
-    return getSignedUrl(s3Client, command, { expiresIn: 600 });
+    return getSignedUrl(s3Client, command, { expiresIn: options.expiresInSec });
   },
+
   async getObjectBuffer(key: string): Promise<Buffer> {
     const command = new GetObjectCommand({
       Bucket: env.AWS_S3_BUCKET,

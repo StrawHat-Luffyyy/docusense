@@ -39,6 +39,9 @@ test("the policy allows exactly the configured API, bucket and Clerk hosts", asy
     "connect-src 'self' https://api.example.com https://bucket.s3.us-east-1.amazonaws.com https://clerk.example.com https://clerk-telemetry.com",
   );
   expect(policy).not.toContain("unsafe-eval");
+  // The document viewer frames files straight from the bucket
+  const frame = policy.split("; ").find((d) => d.startsWith("frame-src"));
+  expect(frame).toContain("https://bucket.s3.us-east-1.amazonaws.com");
 });
 
 test("a malformed Clerk key cannot inject into the policy", async () => {

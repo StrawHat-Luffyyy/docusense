@@ -1,9 +1,5 @@
 export type DocumentStatus =
-  | "PENDING"
-  | "PROCESSING"
-  | "INDEXED"
-  | "FAILED"
-  | "DELETED";
+  "PENDING" | "PROCESSING" | "INDEXED" | "FAILED" | "DELETED";
 
 export interface DocumentItem {
   id: string;
@@ -59,6 +55,14 @@ export interface Citation {
   isDeleted?: boolean;
 }
 
+/** A short-lived address of a stored file, from the /file endpoints. */
+export interface FileAccess {
+  url: string;
+  filename: string;
+  mimeType: string;
+  expiresAt: string;
+}
+
 export interface RetrievalMetadata {
   retrievalTimeMs: number;
   generationTimeMs: number;
@@ -75,11 +79,7 @@ export interface RetrievalMetadata {
  * - stopped: the user pressed Stop
  */
 export type MessageStatus =
-  | "streaming"
-  | "done"
-  | "stopped"
-  | "interrupted"
-  | "error";
+  "streaming" | "done" | "stopped" | "interrupted" | "error";
 
 export interface ChatMessage {
   id: string;
