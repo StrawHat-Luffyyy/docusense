@@ -234,11 +234,14 @@ documentsRouter.patch(
           isPublic,
           sharingToken,
           sharedAt,
+          // An older link shows only details until someone shares again
+          shareIncludesFile: isPublic,
         },
         select: {
           id: true,
           isPublic: true,
           sharingToken: true,
+          shareIncludesFile: true,
         },
       });
       res.json({
