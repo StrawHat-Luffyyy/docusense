@@ -11,7 +11,7 @@ export interface Citation {
   pageNumber: number | null;
   /** Sequential chunk index within the document */
   chunkIndex: number;
-  /** UUID of the DocumentChunk row */
+  /** Id of the DocumentChunk row */
   chunkId: string;
   /** First ~200 chars of the chunk for preview */
   contentPreview: string;

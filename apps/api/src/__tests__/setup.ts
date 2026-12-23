@@ -22,13 +22,17 @@ process.env.GEMINI_API_KEY = "test-gemini-key";
 process.env.PINECONE_API_KEY = "test-pinecone-key";
 process.env.PINECONE_INDEX = "test-index";
 
-// Mock the logger to prevent noisy output during tests
-vi.mock("../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    error: vi.fn(),
-    fatal: vi.fn(),
-  },
-}));
+// Mock the logger to prevent noisy output during tests. It stays a real (silent)
+// pino instance underneath because pino-http needs one to build the app.
+vi.mock("../utils/logger.js", async () => {
+  const { default: pino } = await import("pino");
+  return {
+    logger: Object.assign(pino({ level: "silent" }), {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      fatal: vi.fn(),
+    }),
+  };
+});

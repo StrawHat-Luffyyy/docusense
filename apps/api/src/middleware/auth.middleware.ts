@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from "express";
 import { getAuth } from "@clerk/express";
 import { AppError } from "./errorHandler.js";
 import { Role } from "../generated/prisma/enums.js";
-import { logger } from "../utils/logger.js";
 import {
   tenantSyncService,
   mapClerkRoleToRole,
@@ -41,65 +40,19 @@ export const injectTenantContext = async (
       );
     }
 
-    const { organization, membership } =
-      await tenantSyncService.syncTenantContext({
-        userId,
-        orgId,
-        orgRole,
-        orgSlug,
-      });
+    const { organization } = await tenantSyncService.syncTenantContext({
+      userId,
+      orgId,
+      orgRole,
+      orgSlug,
+    });
 
-    if (!organization || !membership) {
-      return next(
-        new AppError(
-          500,
-          "Failed to resolve organization or membership context",
-        ),
-      );
-    }
-
-    req.tenantId = organization.id;
-    req.tenantRole = membership.role;
+    req.tenantId = organization!.id;
+    // From the session token, never the stored row, which can be out of date
+    req.tenantRole = mapClerkRoleToRole(orgRole);
     next();
   } catch (error) {
-    const code = (error as any)?.code;
-    const errMessage = (error as Error)?.message || "Unknown error";
-    const isDbUnreachable =
-      code === "ECONNREFUSED" ||
-      code === "ECONNRESET" ||
-      code === "ETIMEDOUT" ||
-      code === "57P01" ||
-      code === "P1001" ||
-      code === "P1002" ||
-      code === "P1017" ||
-      errMessage.includes("ECONNREFUSED") ||
-      errMessage.includes("Can't reach database server") ||
-      errMessage.includes("Connection terminated") ||
-      errMessage.includes("connection to server");
-
-    if (isDbUnreachable) {
-      logger.error(
-        { err: error, code, isDbConnectionError: true },
-        "[DB UNREACHABLE] Database connection failed during tenant context injection. Check DATABASE_URL and Postgres status.",
-      );
-      return next(
-        new AppError(
-          500,
-          `Database Connection Error: Unable to reach database server (${errMessage})`,
-        ),
-      );
-    }
-
-    logger.error(
-      { err: error, errorMessage: errMessage },
-      "Failed to inject tenant context",
-    );
-    return next(
-      new AppError(
-        500,
-        `Internal Server Error: Failed to inject tenant context (${errMessage})`,
-      ),
-    );
+    next(error);
   }
 };
 

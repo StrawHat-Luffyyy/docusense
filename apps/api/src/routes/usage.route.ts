@@ -15,10 +15,7 @@ usageRouter.get(
     try {
       const tenantId = req.tenantId!;
       const usage = await usageService.getTenantUsage(tenantId);
-      res.json({
-        usage: usage || { documentCount: 0, queryCount: 0 },
-        limit: 100,
-      });
+      res.json({ usage, limit: usage.queryLimit });
     } catch (error) {
       next(error);
     }

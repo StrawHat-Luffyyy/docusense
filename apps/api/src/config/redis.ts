@@ -8,7 +8,9 @@ export function getRedisConnectionOptions() {
   return {
     host: url.hostname,
     port: Number(url.port || 6379),
-    password: url.password || undefined,
+    username: decodeURIComponent(url.username) || undefined,
+    password: decodeURIComponent(url.password) || undefined,
+    ...(url.protocol === "rediss:" && { tls: {} }),
 
     // BullMQ requirements
     maxRetriesPerRequest: null,

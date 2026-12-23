@@ -1,14 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockDeleteMany = vi.fn();
+const mockDeleteAll = vi.fn();
 const mockUpsert = vi.fn();
 const mockNamespace = vi.fn().mockReturnValue({
   deleteMany: mockDeleteMany,
+  deleteAll: mockDeleteAll,
   upsert: mockUpsert,
 });
 
-vi.mock("@pinecone-database/pinecone", () => {
+vi.mock("@pinecone-database/pinecone", async (importOriginal) => {
   return {
+    ...(await importOriginal<object>()),
     Pinecone: class {
       Index() {
         return {
@@ -19,6 +22,7 @@ vi.mock("@pinecone-database/pinecone", () => {
   };
 });
 
+const { Errors } = await import("@pinecone-database/pinecone");
 const { pineconeService } = await import("../../services/pinecone.service.js");
 
 describe("pineconeService", () => {
@@ -85,9 +89,52 @@ describe("pineconeService", () => {
     });
   });
 
+  describe("deleteTenantVectors", () => {
+    it("empties only the tenant's namespace", async () => {
+      mockDeleteAll.mockResolvedValue(undefined);
+
+      await pineconeService.deleteTenantVectors("org-tenant-123");
+
+      expect(mockNamespace.mock.calls).toEqual([["org-tenant-123"]]);
+      expect(mockDeleteAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("treats a missing namespace as done", async () => {
+      mockDeleteAll.mockRejectedValue(
+        new Errors.PineconeNotFoundError({ status: 404, url: "" }),
+      );
+
+      await expect(
+        pineconeService.deleteTenantVectors("org-tenant-123"),
+      ).resolves.toBeUndefined();
+    });
+
+    it("throws on any other failure", async () => {
+      mockDeleteAll.mockRejectedValue(new Error("network"));
+
+      await expect(
+        pineconeService.deleteTenantVectors("org-tenant-123"),
+      ).rejects.toThrow("network");
+    });
+
+    it("refuses an empty tenant id", async () => {
+      await expect(pineconeService.deleteTenantVectors("")).rejects.toThrow();
+      expect(mockDeleteAll).not.toHaveBeenCalled();
+    });
+  });
+
   describe("upsertChunks", () => {
     const tenantId = "org-tenant-123";
     const documentId = "doc-456";
+
+    it("should refuse a different number of chunks and embeddings", async () => {
+      const chunks = [{ id: "chunk-1", content: "hello", chunkIndex: 0 }];
+
+      await expect(
+        pineconeService.upsertChunks(tenantId, documentId, chunks, []),
+      ).rejects.toThrow("0 embeddings for 1 chunks");
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
 
     it("should upsert records into the correct tenant namespace", async () => {
       mockUpsert.mockResolvedValue({});

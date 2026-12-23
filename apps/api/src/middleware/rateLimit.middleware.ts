@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import { randomUUID } from "crypto";
 import { redis } from "../config/redis.js";
 import { logger } from "../utils/logger.js";
 
@@ -35,131 +36,132 @@ const pruneTimer = setInterval(() => {
 pruneTimer.unref();
 
 /**
- * Redis-based sliding window rate limiter middleware with in-memory resilience.
+ * Checks and records a request in one atomic step, so parallel requests cannot
+ * all see a free slot. A rejected request is not recorded: a client that keeps
+ * retrying does not extend its own block.
  *
- * Uses a sorted set per key with timestamps as scores. On each request:
- * 1. Remove entries older than the window
- * 2. Count remaining entries
- * 3. If under limit, add current timestamp and allow
- * 4. If over limit, reject with 429 + Retry-After header
- *
- * Resilience:
- * If Redis is unavailable, requests are protected by an in-memory sliding window
- * fallback rather than completely failing open to unlimited traffic.
- *
- * Key strategy: per-tenant for authenticated routes (uses req.tenantId).
+ * KEYS[1] key. ARGV: now (ms), window (ms), max requests, unique member.
+ * Returns { allowed (0 or 1), requests in the window, ms until a slot frees }.
  */
-export function rateLimit(options: RateLimitOptions) {
-  const { windowSec, maxRequests, prefix = "rl", failClosed = false } = options;
+export const SLIDING_WINDOW_SCRIPT = `
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+redis.call("ZREMRANGEBYSCORE", KEYS[1], 0, now - window)
+local count = redis.call("ZCARD", KEYS[1])
+if count >= tonumber(ARGV[3]) then
+  local oldest = redis.call("ZRANGE", KEYS[1], 0, 0, "WITHSCORES")
+  return { 0, count, tonumber(oldest[2]) + window - now }
+end
+redis.call("ZADD", KEYS[1], now, ARGV[4])
+redis.call("PEXPIRE", KEYS[1], window)
+return { 1, count + 1, 0 }
+`;
 
-  return async (req: Request, res: Response, next: NextFunction) => {
-    // Use tenantId for authenticated routes, fall back to IP
-    const identifier = req.tenantId || req.ip || "anonymous";
-    const key = `${prefix}:${identifier}`;
-    const now = Date.now();
-    const windowStart = now - windowSec * 1000;
+async function hitRedis(
+  key: string,
+  now: number,
+  windowMs: number,
+  maxRequests: number,
+): Promise<[number, number, number]> {
+  // Commands on a broken connection queue up and never answer
+  if (redis.status !== "ready") {
+    throw new Error(`Redis is not ready (${redis.status})`);
+  }
+  return (await redis.eval(
+    SLIDING_WINDOW_SCRIPT,
+    1,
+    key,
+    now,
+    windowMs,
+    maxRequests,
+    `${now}:${randomUUID()}`,
+  )) as [number, number, number];
+}
 
-    try {
-      // Pipeline for atomicity
-      const pipeline = redis.pipeline();
-
-      // Remove expired entries
-      pipeline.zremrangebyscore(key, 0, windowStart);
-
-      // Count current entries
-      pipeline.zcard(key);
-
-      // Add current request
-      pipeline.zadd(key, now, `${now}:${Math.random()}`);
-
-      // Set TTL to auto-cleanup
-      pipeline.expire(key, windowSec);
-
-      const results = await pipeline.exec();
-
-      // zcard result is at index 1
-      const currentCount = (results?.[1]?.[1] as number) || 0;
-
-      // Set rate limit headers
-      const remaining = Math.max(0, maxRequests - currentCount - 1);
-      res.setHeader("X-RateLimit-Limit", maxRequests);
-      res.setHeader("X-RateLimit-Remaining", remaining);
-      res.setHeader(
-        "X-RateLimit-Reset",
-        Math.ceil((now + windowSec * 1000) / 1000),
-      );
-
-      if (currentCount >= maxRequests) {
-        const retryAfter = Math.ceil(windowSec / 2);
-        res.setHeader("Retry-After", retryAfter);
-
-        logger.warn({ key, currentCount, maxRequests }, "Rate limit exceeded");
-
-        res.status(429).json({
-          error: "Too many requests. Please slow down.",
-          retryAfter,
-        });
-        return;
-      }
-
-      next();
-    } catch (error) {
-      logger.error(
-        { err: error, key, failClosed },
-        "Rate limit Redis error — activating fallback protection",
-      );
-
-      if (failClosed) {
-        return res.status(503).json({
-          error: "Service temporarily unavailable. Rate limiter offline.",
-        });
-      }
-
-      // In-memory sliding window fallback prevents unlimited abuse during Redis outages
-      const nowTs = Date.now();
-      const windowStartTs = nowTs - windowSec * 1000;
-      const history = (memoryFallbackStore.get(key) || []).filter(
-        (t) => t > windowStartTs,
-      );
-
-      if (history.length >= maxRequests) {
-        const retryAfter = Math.ceil(windowSec / 2);
-        res.setHeader("Retry-After", retryAfter);
-        return res.status(429).json({
-          error: "Too many requests. Please slow down.",
-          retryAfter,
-        });
-      }
-
-      history.push(nowTs);
-      memoryFallbackStore.set(key, history);
-      next();
-    }
-  };
+/** Same rules as the script, for this process only. Used when Redis is down. */
+function hitMemory(
+  key: string,
+  now: number,
+  windowMs: number,
+  maxRequests: number,
+): [number, number, number] {
+  const history = (memoryFallbackStore.get(key) || []).filter(
+    (t) => t > now - windowMs,
+  );
+  if (history.length >= maxRequests) {
+    return [0, history.length, history[0] + windowMs - now];
+  }
+  history.push(now);
+  memoryFallbackStore.set(key, history);
+  return [1, history.length, 0];
 }
 
 /**
- * Pre-configured rate limiters for common use cases.
+ * Sliding window rate limiter backed by Redis.
+ *
+ * Mount it after injectTenantContext to limit per tenant. Without a tenant it
+ * limits per IP address, which depends on TRUST_PROXY_HOPS being right.
+ *
+ * If Redis is down, an in-memory window per process takes over, or requests
+ * are refused when `failClosed` is set.
  */
+export function rateLimit(options: RateLimitOptions) {
+  const { windowSec, maxRequests, prefix = "rl", failClosed = false } = options;
+  const windowMs = windowSec * 1000;
+
+  return async (req: Request, res: Response, next: NextFunction) => {
+    const identifier = req.tenantId || req.ip || "anonymous";
+    const key = `${prefix}:${identifier}`;
+    const now = Date.now();
+
+    let result: [number, number, number];
+    try {
+      result = await hitRedis(key, now, windowMs, maxRequests);
+    } catch (error) {
+      logger.error(
+        { err: error, key, failClosed },
+        "Rate limit Redis error, activating fallback protection",
+      );
+      if (failClosed) {
+        res.status(503).json({
+          error: "Service temporarily unavailable. Please try again shortly.",
+          code: "RATE_LIMITER_OFFLINE",
+        });
+        return;
+      }
+      result = hitMemory(key, now, windowMs, maxRequests);
+    }
+
+    const [allowed, count, retryAfterMs] = result;
+    res.setHeader("X-RateLimit-Limit", maxRequests);
+    res.setHeader("X-RateLimit-Remaining", Math.max(0, maxRequests - count));
+
+    if (!allowed) {
+      const retryAfter = Math.max(1, Math.ceil(retryAfterMs / 1000));
+      res.setHeader("Retry-After", retryAfter);
+      logger.warn({ key, count, maxRequests }, "Rate limit exceeded");
+      res.status(429).json({
+        error: "Too many requests. Please slow down.",
+        code: "RATE_LIMITED",
+        retryAfter,
+      });
+      return;
+    }
+    next();
+  };
+}
+
+/** Requests per minute, per tenant unless noted. */
 export const rateLimiters = {
-  /** Chat: 30 requests per minute per tenant */
-  chat: rateLimit({
+  chat: rateLimit({ windowSec: 60, maxRequests: 30, prefix: "rl:chat" }),
+  upload: rateLimit({ windowSec: 60, maxRequests: 10, prefix: "rl:upload" }),
+  process: rateLimit({ windowSec: 60, maxRequests: 20, prefix: "rl:process" }),
+  /** Sharing and deleting documents */
+  mutation: rateLimit({
     windowSec: 60,
     maxRequests: 30,
-    prefix: "rl:chat",
+    prefix: "rl:mutation",
   }),
-
-  /** Upload: 10 uploads per minute per tenant */
-  upload: rateLimit({
-    windowSec: 60,
-    maxRequests: 10,
-    prefix: "rl:upload",
-  }),
-
-  /** General API: 100 requests per minute */
-  general: rateLimit({
-    windowSec: 60,
-    maxRequests: 100,
-    prefix: "rl:general",
-  }),
+  /** Public share links, per IP address */
+  public: rateLimit({ windowSec: 60, maxRequests: 60, prefix: "rl:public" }),
 };

@@ -4,6 +4,9 @@ import {
   injectTenantContext,
 } from "../middleware/auth.middleware.js";
 import { db } from "../config/database.js";
+import { aiConfig } from "../config/ai.js";
+import { usageService } from "../services/usage.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 
 export const analyticsRouter = express.Router();
 
@@ -19,36 +22,41 @@ analyticsRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = req.tenantId!;
+      // Documents being deleted no longer count
+      const where: Prisma.DocumentWhereInput = {
+        organizationId: tenantId,
+        status: { not: "DELETED" },
+      };
 
       // Run all aggregation queries in parallel
       const [documents, chunkAgg, storageAgg, statusCounts, recentDocs, usage] =
         await Promise.all([
           // Total document count
           db.document.count({
-            where: { organizationId: tenantId },
+            where,
           }),
 
           // Total chunks across all documents
           db.documentChunk.count({
-            where: { document: { organizationId: tenantId } },
+            where: { document: where },
           }),
 
           // Total storage used
           db.document.aggregate({
-            where: { organizationId: tenantId },
+            where,
             _sum: { sizeBytes: true, pageCount: true },
           }),
 
           // Documents grouped by status
           db.document.groupBy({
             by: ["status"],
-            where: { organizationId: tenantId },
+            where,
             _count: { _all: true },
           }),
 
           // Recent activity — last 10 document events
           db.document.findMany({
-            where: { organizationId: tenantId },
+            where,
             orderBy: { updatedAt: "desc" },
             take: 10,
             select: {
@@ -64,9 +72,7 @@ analyticsRouter.get(
           }),
 
           // Usage stats
-          db.tenantUsage.findUnique({
-            where: { tenantId },
-          }),
+          usageService.getTenantUsage(tenantId),
         ]);
 
       // Build status breakdown map
@@ -116,16 +122,16 @@ analyticsRouter.get(
         },
         infrastructure: {
           vectorStore: "Pinecone",
-          embeddingModel: "gemini-embedding-001",
+          embeddingModel: aiConfig.embeddingModel,
           llmProvider: "Google Gemini",
-          llmModel: "gemini-2.5-flash",
-          chunkingStrategy: "Semantic (page-aware)",
-          vectorDimensions: 768,
+          llmModel: aiConfig.chatModel,
+          chunkingStrategy: "Recursive text splitting (page-aware)",
+          vectorDimensions: aiConfig.embeddingDimensions,
         },
         usage: {
-          queryCount: usage?.queryCount ?? 0,
-          documentCount: usage?.documentCount ?? 0,
-          queryLimit: 100,
+          queryCount: usage.queryCount,
+          documentCount: usage.documentCount,
+          queryLimit: usage.queryLimit,
         },
         activityFeed,
       });

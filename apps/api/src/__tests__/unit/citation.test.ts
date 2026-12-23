@@ -124,4 +124,32 @@ describe("citation.test.ts - Citation Generation", () => {
     expect(citations[0].chunkId).toBe("chunk-1");
     expect(citations[1].chunkId).toBe("chunk-2");
   });
+
+  it("numbers the sources in the prompt exactly like the citations", () => {
+    const chunk = (id: string, content: string) => ({
+      id,
+      content,
+      chunkIndex: 0,
+      pageNumber: 1,
+      documentId: "doc-1",
+      document: { id: "doc-1", filename: "test.pdf" },
+      score: 0.9,
+    });
+    const chunks = [
+      chunk("a", "first text"),
+      chunk("a", "first text"),
+      chunk("b", "second text"),
+      chunk("c", "third text"),
+    ];
+
+    const citations = chatService.formatCitations(chunks);
+    const prompt = chatService.buildPrompt(chunks, "Why?").contents[0].parts[0]
+      .text;
+    const numbers = [
+      ...prompt.matchAll(/number="(\d+)">\nFile: .*\n(.*)\n/g),
+    ].map(([, number, content]) => [Number(number), content]);
+
+    expect(numbers).toEqual(citations.map((c, i) => [i + 1, c.contentPreview]));
+    expect(numbers).toHaveLength(3);
+  });
 });

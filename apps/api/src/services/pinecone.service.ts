@@ -1,4 +1,4 @@
-import { Pinecone, PineconeRecord } from "@pinecone-database/pinecone";
+import { Errors, Pinecone, PineconeRecord } from "@pinecone-database/pinecone";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 
@@ -22,6 +22,12 @@ export const pineconeService = {
     }[],
     embeddings: number[][],
   ) {
+    if (chunks.length !== embeddings.length) {
+      throw new Error(
+        `Got ${embeddings.length} embeddings for ${chunks.length} chunks of document ${documentId}`,
+      );
+    }
+
     logger.debug(
       `Upserting ${chunks.length} vectors to Pinecone namespace : ${tenantId}`,
     );
@@ -49,7 +55,7 @@ export const pineconeService = {
   /**
    * Deletes all vectors belonging to a document from its tenant namespace.
    *
-   * Vector IDs in Pinecone match DocumentChunk UUIDs from Postgres.
+   * Vector IDs in Pinecone match DocumentChunk ids from Postgres.
    * Callers must provide the chunk IDs *before* deleting the DB rows,
    * since cascading DB deletion would erase the ID references.
    *
@@ -82,5 +88,20 @@ export const pineconeService = {
       { documentId, vectorCount: chunkIds.length },
       `Successfully deleted vectors for document ${documentId}`,
     );
+  },
+
+  /**
+   * Deletes every vector of a tenant. Safe to repeat: a namespace that does
+   * not exist (nothing was ever indexed) counts as done.
+   */
+  async deleteTenantVectors(tenantId: string): Promise<void> {
+    // An empty namespace would mean Pinecone's default one
+    if (!tenantId) throw new Error("tenantId is required");
+    try {
+      await index.namespace(tenantId).deleteAll();
+    } catch (error) {
+      if (!(error instanceof Errors.PineconeNotFoundError)) throw error;
+    }
+    logger.info({ tenantId }, "Deleted all vectors of tenant");
   },
 };

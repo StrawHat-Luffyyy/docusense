@@ -2,13 +2,16 @@ import express, { Request, Response, NextFunction } from "express";
 import {
   requireAuth,
   injectTenantContext,
+  requireRole,
 } from "../middleware/auth.middleware.js";
+import { validateBody, validateUuidParam } from "../middleware/validate.js";
 import { s3Service } from "../services/s3.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
-import { randomUUID } from "crypto";
+import type { Prisma } from "../generated/prisma/client.js";
+import { randomBytes, randomUUID } from "crypto";
+import { z } from "zod";
 import { enqueueDocumentProcessing } from "../queues/ingestion.queue.js";
-import crypto from "crypto";
 import { rateLimiters } from "../middleware/rateLimit.middleware.js";
 import { AppError } from "../middleware/errorHandler.js";
 import { logger } from "../utils/logger.js";
@@ -16,50 +19,67 @@ import { logger } from "../utils/logger.js";
 export const documentsRouter = express.Router();
 
 const ALLOWED_MIME_TYPES = ["application/pdf"];
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+const uploadInitSchema = z.object({
+  filename: z
+    .string("Filename is required")
+    .trim()
+    .min(1, "Filename is required")
+    .max(255, "Filename is too long"),
+  contentType: z.enum(
+    ALLOWED_MIME_TYPES,
+    "File type not supported. Only PDF files are allowed.",
+  ),
+  sizeBytes: z
+    .int("Valid file sizeBytes is required")
+    .positive("Valid file sizeBytes is required")
+    .max(MAX_UPLOAD_BYTES, "File exceeds 50MB limit"),
+});
+
+const shareSchema = z.object({
+  isPublic: z.boolean("isPublic must be true or false"),
+});
+
+const validateDocumentId = validateUuidParam("id", "Invalid document ID");
+
+/**
+ * Loads a document of this tenant. Anything else, including a document that is
+ * being deleted, looks the same to the caller: it does not exist.
+ */
+async function findDocument(id: string, tenantId: string) {
+  const document = await db.document.findUnique({ where: { id } });
+  if (
+    !document ||
+    document.organizationId !== tenantId ||
+    document.status === "DELETED"
+  ) {
+    throw new AppError(404, "Document not found", "NOT_FOUND");
+  }
+  return document;
+}
+
 documentsRouter.post(
   "/upload/init",
   requireAuth,
   injectTenantContext,
   rateLimiters.upload,
+  validateBody(uploadInitSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { filename, contentType, sizeBytes } = req.body || {};
-      if (!filename || typeof filename !== "string") {
-        return res.status(400).json({ error: "Filename is required" });
-      }
-      if (!contentType || !ALLOWED_MIME_TYPES.includes(contentType)) {
-        return res.status(400).json({
-          error: "File type not supported. Only PDF files are allowed.",
-        });
-      }
-      if (!sizeBytes || typeof sizeBytes !== "number" || sizeBytes <= 0) {
-        return res
-          .status(400)
-          .json({ error: "Valid file sizeBytes is required" });
-      }
-      if (sizeBytes > 50 * 1024 * 1024) {
-        return res.status(400).json({ error: "File exceeds 50MB limit" });
-      }
-
+      const { filename, contentType, sizeBytes } = req.body as z.infer<
+        typeof uploadInitSchema
+      >;
       const tenantId = req.tenantId!;
       const documentId = randomUUID();
       const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, "_");
       const storageKey = `${tenantId}/documents/${documentId}/${sanitizedFilename}`;
 
-      let uploadUrl: string;
-      try {
-        uploadUrl = await s3Service.createPresignedPutUrl(
-          storageKey,
-          contentType,
-        );
-      } catch (s3Error: any) {
-        return next(
-          new AppError(
-            500,
-            `Storage configuration error: ${s3Error?.message || "Failed to create upload URL"}`,
-          ),
-        );
-      }
+      const uploadUrl = await s3Service.createPresignedPutUrl(
+        storageKey,
+        contentType,
+        sizeBytes,
+      );
 
       await db.$transaction([
         db.document.create({
@@ -99,43 +119,74 @@ documentsRouter.post(
   },
 );
 
+/**
+ * Start processing an uploaded file
+ */
 documentsRouter.post(
   "/:id/process",
   requireAuth,
   injectTenantContext,
+  rateLimiters.process,
+  validateDocumentId,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
-      if (!id || Array.isArray(id)) {
-        return res.status(400).json({ error: "Invalid document ID" });
-      }
-      const tenantId = req.tenantId!;
-
-      const document = await db.document.findUnique({
-        where: { id },
-      });
-      if (!document || document.organizationId !== tenantId) {
-        return res.status(404).json({ error: "Document not found" });
-      }
+      const document = await findDocument(
+        req.params.id as string,
+        req.tenantId!,
+      );
+      const { id, storageKey } = document;
+      // Only one request can move a document out of these states
+      const startable: Prisma.DocumentWhereInput = {
+        id,
+        status: { in: ["PENDING", "FAILED"] },
+      };
+      const alreadyStarted = new AppError(
+        409,
+        "Document is already processing or indexed",
+        "ALREADY_PROCESSED",
+      );
       if (document.status !== "PENDING" && document.status !== "FAILED") {
-        return res
-          .status(400)
-          .json({ error: "Document is already processing or indexed" });
+        throw alreadyStarted;
       }
-      // Verify the file actually exists in S3 here
-      const existsInS3 = await s3Service.checkObjectExists(document.storageKey);
-      if (!existsInS3) {
-        return res.status(400).json({ error: "File not found in storage" });
+
+      const storedSize = await s3Service.getObjectSize(storageKey);
+      if (storedSize === null) {
+        throw new AppError(400, "File not found in storage", "FILE_MISSING");
       }
-      await db.document.update({
-        where: { id },
-        data: { status: "PROCESSING" },
+      if (storedSize !== document.sizeBytes || storedSize > MAX_UPLOAD_BYTES) {
+        const error = "The uploaded file does not match the declared size";
+        await db.document.updateMany({
+          where: startable,
+          data: { status: "FAILED", processingError: error },
+        });
+        await s3Service.deleteObject(storageKey);
+        throw new AppError(400, error, "FILE_SIZE_MISMATCH");
+      }
+
+      const claimed = await db.document.updateMany({
+        where: startable,
+        data: { status: "PROCESSING", processingError: null },
       });
-      await enqueueDocumentProcessing({
-        documentId: document.id,
-        tenantId: document.organizationId,
-        storageKey: document.storageKey,
-      });
+      if (claimed.count === 0) throw alreadyStarted;
+
+      try {
+        await enqueueDocumentProcessing({
+          documentId: id,
+          tenantId: document.organizationId,
+          storageKey,
+        });
+      } catch (error) {
+        logger.error({ err: error, documentId: id }, "Failed to enqueue");
+        await db.document.updateMany({
+          where: { id, status: "PROCESSING" },
+          data: {
+            status: "FAILED",
+            processingError: "Processing could not be started. Please retry.",
+          },
+        });
+        throw new AppError(503, "Queue unavailable", "QUEUE_UNAVAILABLE");
+      }
+
       res.status(202).json({
         status: "queued",
         message: "Document ingestion started in the background.",
@@ -153,27 +204,23 @@ documentsRouter.patch(
   "/:id/share",
   requireAuth,
   injectTenantContext,
+  requireRole(["ADMIN", "OWNER"]),
+  rateLimiters.mutation,
+  validateDocumentId,
+  validateBody(shareSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
-      if (!id || Array.isArray(id)) {
-        return res.status(400).json({ error: "Invalid document ID" });
-      }
-      const { isPublic } = req.body;
-      const tenantId = req.tenantId!;
-
-      const document = await db.document.findUnique({
-        where: { id },
-      });
-      if (!document || document.organizationId !== tenantId) {
-        return res.status(404).json({ error: "Document not found" });
-      }
+      const { isPublic } = req.body as z.infer<typeof shareSchema>;
+      const document = await findDocument(
+        req.params.id as string,
+        req.tenantId!,
+      );
 
       let sharingToken = document.sharingToken;
       let sharedAt = document.sharedAt;
       if (isPublic) {
         if (!sharingToken) {
-          sharingToken = crypto.randomBytes(32).toString("hex");
+          sharingToken = randomBytes(32).toString("hex");
           sharedAt = new Date();
         }
       } else {
@@ -182,7 +229,7 @@ documentsRouter.patch(
         sharedAt = null;
       }
       const updatedDoc = await db.document.update({
-        where: { id },
+        where: { id: document.id },
         data: {
           isPublic,
           sharingToken,
@@ -216,12 +263,13 @@ documentsRouter.get(
       const tenantId = req.tenantId!;
 
       const documents = await db.document.findMany({
-        where: { organizationId: tenantId },
+        where: { organizationId: tenantId, status: { not: "DELETED" } },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
           filename: true,
           status: true,
+          processingError: true,
           isPublic: true,
           sharingToken: true,
           pageCount: true,
@@ -245,62 +293,84 @@ documentsRouter.get(
  * Delete a document, its S3 object, Pinecone vectors, and decrement tenant usage.
  *
  * Ordering:
- *   1. Fetch chunk IDs from DB (needed to identify Pinecone vectors)
- *   2. Delete vectors from Pinecone (mandatory — failure aborts the operation)
- *   3. Delete S3 object (best-effort — orphaned files are acceptable)
+ *   1. Mark the row DELETED. A running ingestion then stops and removes the
+ *      vectors it wrote, and one that already finished has all its chunk rows.
+ *   2. Delete vectors from Pinecone (mandatory, a failure aborts the operation)
+ *   3. Delete S3 object (best-effort, orphaned files are acceptable)
  *   4. Delete DB rows in a transaction (cascades to DocumentChunk)
  *
  * Pinecone deletion is NOT best-effort: leaving orphaned vectors would cause
- * stale results in future searches. The operation is safe to retry since
- * Pinecone deletes are idempotent.
+ * stale results in future searches. Every step can be repeated, so a document
+ * left in DELETED by a crash can be deleted again.
  */
 documentsRouter.delete(
   "/:id",
   requireAuth,
   injectTenantContext,
+  requireRole(["ADMIN", "OWNER"]),
+  rateLimiters.mutation,
+  validateDocumentId,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
-      if (!id || Array.isArray(id)) {
-        return res.status(400).json({ error: "Invalid document ID" });
-      }
+      const id = req.params.id as string;
       const tenantId = req.tenantId!;
 
       const document = await db.document.findUnique({ where: { id } });
       if (!document || document.organizationId !== tenantId) {
-        return res.status(404).json({ error: "Document not found" });
+        throw new AppError(404, "Document not found", "NOT_FOUND");
       }
 
-      // 1. Fetch chunk IDs before DB deletion (cascading delete erases them)
-      const chunks = await db.documentChunk.findMany({
-        where: { documentId: id },
-        select: { id: true },
+      // 1. Stop ingestion before looking up chunks
+      await db.document.updateMany({
+        where: { id },
+        data: { status: "DELETED" },
       });
-      const chunkIds = chunks.map((c) => c.id);
 
-      // 2. Delete vectors from Pinecone (mandatory — abort on failure)
-      if (chunkIds.length > 0) {
-        await pineconeService.deleteDocumentVectors(tenantId, id, chunkIds);
+      // 2. Delete vectors from Pinecone (mandatory, abort on failure)
+      try {
+        const chunks = await db.documentChunk.findMany({
+          where: { documentId: id },
+          select: { id: true },
+        });
+        if (chunks.length > 0) {
+          await pineconeService.deleteDocumentVectors(
+            tenantId,
+            id,
+            chunks.map((c) => c.id),
+          );
+        }
+      } catch (error) {
+        // Show the document again so the user can retry. Its ingestion, if one
+        // was running, has stopped by now.
+        await db.document.updateMany({
+          where: { id, status: "DELETED" },
+          data: {
+            status:
+              document.status === "PROCESSING" ? "FAILED" : document.status,
+          },
+        });
+        throw error;
       }
 
-      // 3. Best-effort S3 cleanup — don't block DB deletion if this fails
+      // 3. Best-effort S3 cleanup, does not block DB deletion if this fails
       try {
         await s3Service.deleteObject(document.storageKey);
       } catch (s3Error) {
         logger.error(
           { err: s3Error, documentId: id, storageKey: document.storageKey },
-          "Failed to delete S3 object — continuing with DB deletion",
+          "Failed to delete S3 object, continuing with DB deletion",
         );
       }
 
-      // 4. Delete DB rows (cascades to DocumentChunk) + decrement usage
-      await db.$transaction([
-        db.document.delete({ where: { id } }), // cascades to DocumentChunk
-        db.tenantUsage.update({
-          where: { tenantId },
+      // 4. Delete DB rows. Only the request that removed the row changes usage
+      await db.$transaction(async (tx) => {
+        const { count } = await tx.document.deleteMany({ where: { id } });
+        if (count === 0) return;
+        await tx.tenantUsage.updateMany({
+          where: { tenantId, documentCount: { gt: 0 } },
           data: { documentCount: { decrement: 1 } },
-        }),
-      ]);
+        });
+      });
 
       res.status(200).json({ message: "Document deleted" });
     } catch (error) {

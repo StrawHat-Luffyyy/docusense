@@ -1,0 +1,463 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import request from "supertest";
+import { randomUUID } from "crypto";
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  enqueue: vi.fn(),
+  deleteDocumentVectors: vi.fn(),
+  s3: {
+    createPresignedPutUrl: vi.fn(),
+    getObjectSize: vi.fn(),
+    deleteObject: vi.fn(),
+  },
+}));
+vi.mock("@clerk/express", () => ({
+  clerkMiddleware: () => (_req: any, _res: any, next: any) => next(),
+  getAuth: mocks.auth,
+  clerkClient: {},
+}));
+vi.mock("../../config/database.js", async () => {
+  const { createFakeDb } = await import("../helpers/fakeDb.js");
+  const fake = createFakeDb();
+  return { db: fake.db, fake, withRetry: (fn: () => unknown) => fn() };
+});
+// Not ready: the limiter uses its in-memory window
+vi.mock("../../config/redis.js", () => ({
+  redis: { status: "end" },
+  getRedisConnectionOptions: () => ({}),
+}));
+vi.mock("../../queues/ingestion.queue.js", () => ({
+  enqueueDocumentProcessing: mocks.enqueue,
+}));
+vi.mock("../../services/s3.service.js", () => ({ s3Service: mocks.s3 }));
+vi.mock("../../services/pinecone.service.js", () => ({
+  pineconeService: { deleteDocumentVectors: mocks.deleteDocumentVectors },
+}));
+
+const { createApp } = await import("../../app.js");
+const { fake } = (await import("../../config/database.js")) as any;
+const { resetMemoryFallbackStore } =
+  await import("../../middleware/rateLimit.middleware.js");
+const app = createApp();
+
+const TENANT = "tenant-a";
+const OTHER_TENANT = "tenant-b";
+const DOC = randomUUID();
+
+const signIn = (orgRole: string | null = "org:admin", org = "a") =>
+  mocks.auth.mockReturnValue({
+    userId: `user_${org}`,
+    orgId: `org_${org}`,
+    orgRole,
+  });
+
+const seedDocument = (over: Record<string, unknown> = {}) =>
+  fake.seed("document", {
+    id: DOC,
+    organizationId: TENANT,
+    filename: "report.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 1000,
+    storageKey: `${TENANT}/documents/${DOC}/report.pdf`,
+    ...over,
+  });
+const storedDocument = () =>
+  fake.rows("document").find((row: any) => row.id === DOC);
+const usage = () => fake.rows("tenantUsage")[0];
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  fake.reset();
+  resetMemoryFallbackStore();
+  for (const org of ["a", "b"]) {
+    fake.seed("user", { id: `user_${org}`, email: `${org}@example.com` });
+    fake.seed("organization", {
+      id: `tenant-${org}`,
+      clerkOrgId: `org_${org}`,
+      slug: org,
+      name: org,
+    });
+  }
+  mocks.s3.createPresignedPutUrl.mockResolvedValue("https://storage/put");
+  mocks.s3.getObjectSize.mockResolvedValue(1000);
+  signIn();
+});
+
+type Route = ["get" | "post" | "patch" | "delete", string, object?];
+const ROUTES: Route[] = [
+  ["get", "/api/documents"],
+  [
+    "post",
+    "/api/documents/upload/init",
+    { filename: "a.pdf", contentType: "application/pdf", sizeBytes: 10 },
+  ],
+  ["post", `/api/documents/${DOC}/process`, {}],
+  ["patch", `/api/documents/${DOC}/share`, { isPublic: true }],
+  ["delete", `/api/documents/${DOC}`],
+];
+const call = ([method, path, body]: (typeof ROUTES)[number]) =>
+  request(app)
+    [method](path)
+    .send(body as any);
+
+describe("access to document routes", () => {
+  it.each(ROUTES)("%s %s needs a session (401)", async (...route) => {
+    seedDocument();
+    mocks.auth.mockReturnValue({});
+    expect((await call(route)).status).toBe(401);
+  });
+
+  it.each(ROUTES)("%s %s needs an organization (403)", async (...route) => {
+    seedDocument();
+    mocks.auth.mockReturnValue({ userId: "user_a" });
+    expect((await call(route)).status).toBe(403);
+  });
+
+  it.each(ROUTES.slice(2))(
+    "%s %s answers 404 for another tenant's document and changes nothing",
+    async (...route) => {
+      seedDocument({ organizationId: OTHER_TENANT });
+      const before = { ...storedDocument() };
+      const res = await call(route);
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        error: "Document not found",
+        code: "NOT_FOUND",
+      });
+      expect(storedDocument()).toEqual(before);
+      expect(mocks.s3.deleteObject).not.toHaveBeenCalled();
+      expect(mocks.deleteDocumentVectors).not.toHaveBeenCalled();
+      expect(mocks.enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lists only the caller's documents, with the processing error", async () => {
+    seedDocument({ status: "FAILED", processingError: "No text found" });
+    seedDocument({ id: randomUUID(), organizationId: OTHER_TENANT });
+    seedDocument({ id: randomUUID(), status: "DELETED" });
+    const res = await request(app).get("/api/documents");
+    expect(res.body.documents).toHaveLength(1);
+    expect(res.body.documents[0]).toMatchObject({
+      id: DOC,
+      processingError: "No text found",
+    });
+  });
+
+  it.each(ROUTES.slice(3))(
+    "%s %s is refused for a member and allowed for an admin",
+    async (...route) => {
+      seedDocument();
+      signIn("org:member");
+      expect((await call(route)).status).toBe(403);
+      signIn("org:admin");
+      expect((await call(route)).status).toBe(200);
+    },
+  );
+
+  it("uses the role of the session, not the stored one", async () => {
+    seedDocument();
+    fake.seed("organizationMember", {
+      id: "m1",
+      userId: "user_a",
+      organizationId: TENANT,
+      role: "ADMIN",
+    });
+    signIn("org:member"); // demoted in Clerk since
+    expect((await request(app).delete(`/api/documents/${DOC}`)).status).toBe(
+      403,
+    );
+    expect(storedDocument()).toBeDefined();
+    expect(fake.rows("organizationMember")[0].role).toBe("MEMBER");
+  });
+});
+
+describe("invalid input", () => {
+  it.each([
+    { contentType: "application/pdf", sizeBytes: 10 },
+    { filename: { a: 1 }, contentType: "application/pdf", sizeBytes: 10 },
+    { filename: "a.exe", contentType: "text/html", sizeBytes: 10 },
+    { filename: "a.pdf", contentType: "application/pdf", sizeBytes: "10" },
+    { filename: "a.pdf", contentType: "application/pdf", sizeBytes: 1.5 },
+    { filename: "a.pdf", contentType: "application/pdf", sizeBytes: -1 },
+    {
+      filename: "a.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 50 * 1024 * 1024 + 1,
+    },
+  ])("rejects upload/init body %j", async (body) => {
+    const res = await request(app)
+      .post("/api/documents/upload/init")
+      .send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_REQUEST");
+    expect(fake.rows("document")).toHaveLength(0);
+  });
+
+  it.each([{}, { isPublic: "false" }, { isPublic: 1 }])(
+    "rejects share body %j",
+    async (body) => {
+      seedDocument();
+      const res = await request(app)
+        .patch(`/api/documents/${DOC}/share`)
+        .send(body);
+      expect(res.status).toBe(400);
+      expect(storedDocument().isPublic).toBe(false);
+    },
+  );
+
+  it("rejects ids that are not UUIDs", async () => {
+    for (const req of [
+      request(app).post("/api/documents/abc/process"),
+      request(app).patch("/api/documents/abc/share").send({ isPublic: true }),
+      request(app).delete("/api/documents/abc"),
+    ]) {
+      const res = await req;
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Invalid document ID");
+    }
+  });
+});
+
+describe("upload and process", () => {
+  const process = () => request(app).post(`/api/documents/${DOC}/process`);
+
+  it("signs the declared size and type, and hides storage errors", async () => {
+    const body = {
+      filename: "../my report.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 1234,
+    };
+    const res = await request(app)
+      .post("/api/documents/upload/init")
+      .send(body);
+    expect(res.status).toBe(200);
+    expect(mocks.s3.createPresignedPutUrl).toHaveBeenCalledWith(
+      `${TENANT}/documents/${res.body.documentId}/.._my_report.pdf`,
+      "application/pdf",
+      1234,
+    );
+    expect(usage().documentCount).toBe(1);
+
+    mocks.s3.createPresignedPutUrl.mockRejectedValue(
+      new Error("bad key AKIASECRET"),
+    );
+    const failed = await request(app)
+      .post("/api/documents/upload/init")
+      .send(body);
+    expect(failed.status).toBe(500);
+    expect(JSON.stringify(failed.body)).not.toContain("AKIASECRET");
+  });
+
+  it("queues a failed document again and clears its error", async () => {
+    seedDocument({ status: "FAILED", processingError: "old" });
+    expect((await process()).status).toBe(202);
+    expect(storedDocument()).toMatchObject({
+      status: "PROCESSING",
+      processingError: null,
+    });
+    expect(mocks.enqueue).toHaveBeenCalledWith({
+      documentId: DOC,
+      tenantId: TENANT,
+      storageKey: storedDocument().storageKey,
+    });
+  });
+
+  it("queues once when two requests arrive together", async () => {
+    seedDocument();
+    // Both requests read PENDING before either may continue
+    let waiting = 0;
+    let release!: () => void;
+    const both = new Promise<void>((resolve) => (release = resolve));
+    mocks.s3.getObjectSize.mockImplementation(async () => {
+      if (++waiting === 2) release();
+      await both;
+      return 1000;
+    });
+    const results = await Promise.all([process(), process()]);
+    expect(results.map((r) => r.status).sort()).toEqual([202, 409]);
+    expect(mocks.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("sets the document back to FAILED when the queue is down", async () => {
+    seedDocument();
+    mocks.enqueue.mockRejectedValue(new Error("redis://secret-host is down"));
+    const res = await process();
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(res.body)).not.toContain("secret-host");
+    expect(storedDocument().status).toBe("FAILED");
+    expect(storedDocument().processingError).toMatch(/retry/);
+  });
+
+  it.each([
+    ["differs from the declared size", 1000, 1001],
+    ["is over 50MB", 50 * 1024 * 1024 + 1, 50 * 1024 * 1024 + 1],
+  ])(
+    "rejects and deletes a file that %s",
+    async (_name, sizeBytes, storedSize) => {
+      seedDocument({ sizeBytes });
+      mocks.s3.getObjectSize.mockResolvedValue(storedSize);
+      const res = await process();
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("FILE_SIZE_MISMATCH");
+      expect(mocks.s3.deleteObject).toHaveBeenCalledWith(
+        storedDocument().storageKey,
+      );
+      expect(storedDocument().status).toBe("FAILED");
+      expect(mocks.enqueue).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a document that was never uploaded or is already indexed", async () => {
+    seedDocument();
+    mocks.s3.getObjectSize.mockResolvedValue(null);
+    expect((await process()).body.code).toBe("FILE_MISSING");
+    storedDocument().status = "INDEXED";
+    expect((await process()).status).toBe(409);
+    storedDocument().status = "DELETED";
+    expect((await process()).status).toBe(404);
+  });
+});
+
+describe("delete", () => {
+  const remove = () => request(app).delete(`/api/documents/${DOC}`);
+  const seedChunks = () => {
+    for (const id of ["c1", "c2"]) {
+      fake.seed("documentChunk", { id, documentId: DOC });
+    }
+  };
+
+  it("removes vectors, file, rows and lowers the document count", async () => {
+    seedDocument({ status: "INDEXED" });
+    seedChunks();
+    fake.seed("tenantUsage", { tenantId: TENANT, documentCount: 2 });
+    const { storageKey } = storedDocument();
+
+    expect((await remove()).status).toBe(200);
+    expect(mocks.deleteDocumentVectors).toHaveBeenCalledWith(TENANT, DOC, [
+      "c1",
+      "c2",
+    ]);
+    expect(mocks.s3.deleteObject).toHaveBeenCalledWith(storageKey);
+    expect(fake.rows("document")).toHaveLength(0);
+    expect(usage().documentCount).toBe(1);
+    expect((await remove()).status).toBe(404);
+  });
+
+  it("works without a usage row and never counts below zero", async () => {
+    seedDocument();
+    expect((await remove()).status).toBe(200);
+
+    seedDocument();
+    fake.seed("tenantUsage", { tenantId: TENANT, documentCount: 0 });
+    expect((await remove()).status).toBe(200);
+    expect(usage().documentCount).toBe(0);
+  });
+
+  it("marks the document DELETED before touching vectors", async () => {
+    seedDocument({ status: "PROCESSING" });
+    seedChunks();
+    let statusDuringCleanup;
+    mocks.deleteDocumentVectors.mockImplementation(async () => {
+      statusDuringCleanup = storedDocument().status;
+    });
+    expect((await remove()).status).toBe(200);
+    expect(statusDuringCleanup).toBe("DELETED");
+  });
+
+  it("keeps file and row when vectors cannot be removed, and can be retried", async () => {
+    seedDocument({ status: "PROCESSING" });
+    seedChunks();
+    mocks.deleteDocumentVectors.mockRejectedValueOnce(new Error("down"));
+    expect((await remove()).status).toBe(500);
+    expect(mocks.s3.deleteObject).not.toHaveBeenCalled();
+    expect(storedDocument().status).toBe("FAILED");
+
+    expect((await remove()).status).toBe(200);
+  });
+
+  it("finishes a delete that a crash left half done", async () => {
+    seedDocument({ status: "DELETED" });
+    expect((await remove()).status).toBe(200);
+    expect(fake.rows("document")).toHaveLength(0);
+  });
+
+  it("still removes the row when the file cannot be deleted", async () => {
+    seedDocument();
+    mocks.s3.deleteObject.mockRejectedValue(new Error("AccessDenied"));
+    expect((await remove()).status).toBe(200);
+    expect(fake.rows("document")).toHaveLength(0);
+  });
+});
+
+describe("public links", () => {
+  it("works while shared, without a session, and stops when revoked", async () => {
+    seedDocument({ status: "INDEXED" });
+    const share = (isPublic: boolean) =>
+      request(app).patch(`/api/documents/${DOC}/share`).send({ isPublic });
+    const token = (await share(true)).body.document.sharingToken;
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+
+    mocks.auth.mockReturnValue({});
+    const path = `/api/public/documents/${token}`;
+    const open = await request(app).get(path);
+    expect(open.status).toBe(200);
+    expect(open.body.document.workspaceName).toBe("a");
+    expect(open.body.document).not.toHaveProperty("id");
+    expect(open.body.document).not.toHaveProperty("storageKey");
+
+    signIn();
+    await share(false);
+    expect((await request(app).get(path)).status).toBe(404);
+  });
+});
+
+describe("rate limits", () => {
+  it("counts per tenant, so one tenant cannot block another", async () => {
+    const init = () =>
+      request(app).post("/api/documents/upload/init").send({
+        filename: "a.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 10,
+      });
+    for (let i = 0; i < 10; i++) expect((await init()).status).toBe(200);
+    const blocked = await init();
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.code).toBe("RATE_LIMITED");
+    signIn("org:admin", "b");
+    expect((await init()).status).toBe(200);
+  });
+
+  it("limits process, share, delete and the public route", async () => {
+    const statuses = async (n: number, send: () => PromiseLike<any>) => {
+      let last;
+      for (let i = 0; i < n; i++) last = await send();
+      return last.status;
+    };
+    const id = randomUUID();
+    expect(
+      await statuses(21, () =>
+        request(app).post(`/api/documents/${id}/process`),
+      ),
+    ).toBe(429);
+    expect(
+      await statuses(31, () => request(app).delete(`/api/documents/${id}`)),
+    ).toBe(429);
+    expect(
+      await statuses(1, () => request(app).patch(`/api/documents/${id}/share`)),
+    ).toBe(429);
+    expect(
+      await statuses(61, () => request(app).get("/api/public/documents/x")),
+    ).toBe(429);
+  });
+
+  it("ignores X-Forwarded-For when no proxy is trusted", async () => {
+    let last;
+    for (let i = 0; i < 61; i++) {
+      last = await request(app)
+        .get("/api/public/documents/x")
+        .set("X-Forwarded-For", `10.0.0.${i}`);
+    }
+    expect(last!.status).toBe(429);
+  });
+});
