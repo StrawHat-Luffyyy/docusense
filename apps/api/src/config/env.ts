@@ -27,6 +27,10 @@ const envSchema = z.object({
 
   //Gemini && Pinecone
   GEMINI_API_KEY: z.string().min(1),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
+  // Must equal the dimension of the Pinecone index
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(768),
   PINECONE_API_KEY: z.string().min(1),
   PINECONE_INDEX: z.string().default("docusense"),
 });
