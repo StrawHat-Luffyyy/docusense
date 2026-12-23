@@ -64,24 +64,23 @@ export const s3Service = {
     });
     await s3Client.send(command);
   },
-  async checkObjectExists(key: string): Promise<boolean> {
+
+  /** Size in bytes of a stored object, or null when it does not exist. */
+  async getObjectSize(key: string): Promise<number | null> {
     try {
       const command = new HeadObjectCommand({
         Bucket: env.AWS_S3_BUCKET,
         Key: key,
       });
-      await s3Client.send(command);
-      return true;
+      const response = await s3Client.send(command);
+      return response.ContentLength ?? 0;
     } catch (error) {
-      if (error instanceof S3ServiceException) {
-        if (
-          error.name === "NotFound" ||
-          error.$metadata.httpStatusCode === 404
-        ) {
-          return false;
-        }
+      if (
+        error instanceof S3ServiceException &&
+        (error.name === "NotFound" || error.$metadata.httpStatusCode === 404)
+      ) {
+        return null;
       }
-
       throw error;
     }
   },

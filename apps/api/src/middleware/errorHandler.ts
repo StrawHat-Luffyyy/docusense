@@ -4,35 +4,62 @@ import { logger } from "../utils/logger.js";
 export class AppError extends Error {
   constructor(
     public statusCode: number,
-    public message: string,
-    public isOperational = true,
+    message: string,
+    public code?: string,
   ) {
     super(message);
-    Object.setPrototypeOf(this, new.target.prototype);
-    Error.captureStackTrace(this);
   }
 }
 
+/** Client errors raised by Express and its body parser, e.g. malformed JSON. */
+const HTTP_ERROR_MESSAGES: Record<number, string> = {
+  400: "Malformed request",
+  413: "Request body is too large",
+  415: "Unsupported content type",
+};
+
+function toClientError(err: any): {
+  status: number;
+  error: string;
+  code?: string;
+} {
+  if (err instanceof AppError && err.statusCode < 500) {
+    return { status: err.statusCode, error: err.message, code: err.code };
+  }
+  // Only errors made by http-errors carry `expose`. Other libraries also set
+  // `status`, but there it describes an upstream call, not this request.
+  if (err?.expose === true && err.status >= 400 && err.status < 500) {
+    return {
+      status: err.status,
+      error: HTTP_ERROR_MESSAGES[err.status] ?? "Invalid request",
+      code: "INVALID_REQUEST",
+    };
+  }
+  // Never send the message of a 5xx: it can hold hosts, keys or SQL
+  const status = err instanceof AppError ? err.statusCode : 500;
+  return {
+    status,
+    error:
+      status === 503
+        ? "Service temporarily unavailable. Please try again shortly."
+        : "Something went wrong. Please try again.",
+    code: (err instanceof AppError && err.code) || "INTERNAL_ERROR",
+  };
+}
+
 export const errorHandler = (
-  err: Error | AppError,
+  err: unknown,
   req: Request,
   res: Response,
-  _next: NextFunction,
+  next: NextFunction,
 ) => {
-  const statusCode = err instanceof AppError ? err.statusCode : 500;
-  const message = err.message || "Internal Server Error";
+  const { status, error, code } = toClientError(err);
 
-  logger.error(
-    {
-      err,
-      correlationId: req.headers["x-correlation-id"],
-    },
+  logger[status >= 500 ? "error" : "warn"](
+    { err, status, correlationId: req.headers["x-correlation-id"] },
     "Request Error",
   );
-  res.status(statusCode).json({
-    error: {
-      message,
-      ...(process.env.NODE_ENV === "development" && { stack: err.stack }),
-    },
-  });
+  // A started response cannot be changed: let Express close the connection
+  if (res.headersSent) return next(err);
+  res.status(status).json({ error, ...(code && { code }) });
 };

@@ -56,7 +56,7 @@ documentsRouter.post(
         return next(
           new AppError(
             500,
-            `Storage configuration error: ${s3Error?.message || "Failed to create upload URL"}`,
+            `Failed to create upload URL: ${s3Error?.message}`,
           ),
         );
       }
@@ -123,8 +123,8 @@ documentsRouter.post(
           .json({ error: "Document is already processing or indexed" });
       }
       // Verify the file actually exists in S3 here
-      const existsInS3 = await s3Service.checkObjectExists(document.storageKey);
-      if (!existsInS3) {
+      const storedSize = await s3Service.getObjectSize(document.storageKey);
+      if (storedSize === null) {
         return res.status(400).json({ error: "File not found in storage" });
       }
       await db.document.update({
