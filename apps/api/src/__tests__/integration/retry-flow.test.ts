@@ -43,6 +43,7 @@ vi.mock("../../config/redis.js", () => {
     getRedisConnectionOptions: () => ({
       host: url.hostname,
       port: Number(url.port || 6379),
+      db: Number(url.pathname.slice(1)) || 0,
       maxRetriesPerRequest: null,
     }),
   };
