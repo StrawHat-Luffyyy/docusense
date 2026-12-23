@@ -4,6 +4,10 @@ CREATE TYPE "MessageRole" AS ENUM ('USER', 'ASSISTANT');
 -- AlterTable
 ALTER TABLE "TenantUsage" ADD COLUMN     "periodStart" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
+-- Counts so far were never reset, so they are not for this month. An old date
+-- makes the next question start a new period.
+UPDATE "TenantUsage" SET "periodStart" = '2000-01-01';
+
 -- CreateTable
 CREATE TABLE "Conversation" (
     "id" TEXT NOT NULL,
