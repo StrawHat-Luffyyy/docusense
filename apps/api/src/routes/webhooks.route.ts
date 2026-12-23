@@ -3,130 +3,126 @@ import { Webhook } from "svix";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 import { db, withRetry } from "../config/database.js";
-import { Role } from "../generated/prisma/enums.js";
+import {
+  tenantSyncService,
+  primaryVerifiedEmail,
+} from "../services/tenant-sync.service.js";
+import { deleteTenant } from "../services/tenant-cleanup.service.js";
 
 export const webhookRouter = express.Router();
 
+/**
+ * Applies a Clerk event. Events can arrive twice or out of order, so users and
+ * organizations are never created here: a late "created" would bring back a
+ * deleted one. Tenant sync creates them on the first signed-in request.
+ */
+async function handleClerkEvent(type: string, data: any): Promise<void> {
+  switch (type) {
+    case "user.created":
+    case "user.updated": {
+      const user = await db.user.findUnique({ where: { id: data.id } });
+      if (!user) return;
+      await tenantSyncService.syncUser(data.id, {
+        profile: {
+          email: primaryVerifiedEmail(
+            data.primary_email_address_id,
+            (data.email_addresses ?? []).map((address: any) => ({
+              id: address.id,
+              email: address.email_address,
+              status: address.verification?.status,
+            })),
+          ),
+          firstName: data.first_name,
+          lastName: data.last_name,
+          imageUrl: data.image_url,
+        },
+        updateIfExists: true,
+      });
+      return;
+    }
+    case "user.deleted":
+      // Cascades to memberships and conversations
+      await db.user.deleteMany({ where: { id: data.id } });
+      return;
+
+    case "organization.created":
+    case "organization.updated":
+      await tenantSyncService.updateOrganization(data.id, {
+        name: data.name,
+        slug: data.slug,
+        imageUrl: data.image_url,
+      });
+      return;
+    case "organization.deleted":
+      await deleteTenant(data.id);
+      return;
+
+    case "organizationMembership.created":
+    case "organizationMembership.updated": {
+      const [user, organization] = await Promise.all([
+        db.user.findUnique({ where: { id: data.public_user_data.user_id } }),
+        db.organization.findUnique({
+          where: { clerkOrgId: data.organization.id },
+        }),
+      ]);
+      if (!user || !organization) return;
+      await tenantSyncService.syncMembership(
+        user.id,
+        organization.id,
+        data.role,
+      );
+      return;
+    }
+    case "organizationMembership.deleted":
+      await db.organizationMember.deleteMany({
+        where: {
+          userId: data.public_user_data.user_id,
+          organization: { clerkOrgId: data.organization.id },
+        },
+      });
+      return;
+  }
+}
+
 webhookRouter.post(
   "/clerk",
-  express.raw({ type: "application/json" }),
+  express.raw({ type: "application/json", limit: "1mb" }),
   async (req: Request, res: Response) => {
-    const SIGNING_SECRET = env.CLERK_WEBHOOK_SECRET;
-    if (!SIGNING_SECRET) {
-      logger.error("Missing CLERK_WEBHOOK_SECRET");
-      return res.status(500).json({ error: "Server configuration error" });
-    }
-    const svix_id = req.headers["svix-id"] as string;
-    const svix_timestamp = req.headers["svix-timestamp"] as string;
-    const svix_signature = req.headers["svix-signature"] as string;
-
-    if (!svix_id || !svix_timestamp || !svix_signature) {
-      return res.status(400).json({ error: "Missing svix headers" });
-    }
-    const payload = req.body;
-    const body = payload.toString("utf-8");
-    const wh = new Webhook(SIGNING_SECRET);
-
     let evt: any;
-
     try {
-      evt = wh.verify(body, {
-        "svix-id": svix_id,
-        "svix-timestamp": svix_timestamp,
-        "svix-signature": svix_signature,
-      });
+      if (!Buffer.isBuffer(req.body)) throw new Error("Body is not JSON");
+      evt = new Webhook(env.CLERK_WEBHOOK_SECRET).verify(
+        req.body.toString("utf-8"),
+        {
+          "svix-id": String(req.headers["svix-id"] ?? ""),
+          "svix-timestamp": String(req.headers["svix-timestamp"] ?? ""),
+          "svix-signature": String(req.headers["svix-signature"] ?? ""),
+        },
+      );
     } catch (err) {
-      logger.error({ err }, "Webhook signature verification failed");
-      return res.status(400).json({ error: "Invalid signature" });
+      logger.warn({ err }, "Webhook signature verification failed");
+      return res
+        .status(400)
+        .json({ error: "Invalid signature", code: "INVALID_SIGNATURE" });
     }
-    const eventType = evt.type;
+
+    const eventType: string = evt.type;
     logger.info({ eventType }, "Received Clerk Webhook");
-
     try {
-      if (eventType === "user.created" || eventType === "user.updated") {
-        const { id, email_addresses, first_name, last_name, image_url } =
-          evt.data;
-        const primaryEmail = email_addresses[0]?.email_address;
-        await withRetry(
-          () =>
-            db.user.upsert({
-              where: { id },
-              update: {
-                email: primaryEmail,
-                firstName: first_name,
-                lastName: last_name,
-                imageUrl: image_url,
-              },
-              create: {
-                id,
-                email: primaryEmail,
-                firstName: first_name,
-                lastName: last_name,
-                imageUrl: image_url,
-              },
-            }),
-          "webhook:user.upsert",
-        );
-      } else if (
-        eventType === "organization.created" ||
-        eventType === "organization.updated"
-      ) {
-        const { id, name, slug, image_url, created_by } = evt.data;
-        await withRetry(
-          () =>
-            db.organization.upsert({
-              where: { clerkOrgId: id },
-              update: { name, slug, imageUrl: image_url },
-              create: {
-                clerkOrgId: id,
-                name,
-                slug,
-                imageUrl: image_url,
-              },
-            }),
-          "webhook:organization.upsert",
-        );
-
-        // If created_by is present, they are the OWNER
-        if (eventType === "organization.created" && created_by) {
-          const internalOrg = await withRetry(
-            () =>
-              db.organization.findUnique({
-                where: { clerkOrgId: id },
-              }),
-            "webhook:organization.findUnique",
-          );
-          if (internalOrg) {
-            await withRetry(
-              () =>
-                db.organizationMember.upsert({
-                  where: {
-                    userId_organizationId: {
-                      userId: created_by,
-                      organizationId: internalOrg.id,
-                    },
-                  },
-                  update: { role: Role.OWNER },
-                  create: {
-                    userId: created_by,
-                    organizationId: internalOrg.id,
-                    role: Role.OWNER,
-                  },
-                }),
-              "webhook:organizationMember.upsert",
-            );
-          }
-        }
-      }
+      await withRetry(
+        () => handleClerkEvent(eventType, evt.data),
+        `webhook:${eventType}`,
+      );
       return res.status(200).json({ success: true });
     } catch (error) {
       logger.error(
-        { err: error, eventType, isDbError: true },
-        "[DB UNREACHABLE] Error processing webhook data; returning 500 for Clerk retry",
+        { err: error, eventType },
+        "Error processing webhook, returning 500 so Clerk retries",
       );
-      return res
-        .status(500)
-        .json({ error: "Database operation failed. Event will be retried." });
+      return res.status(500).json({
+        error: "Something went wrong. The event will be retried.",
+        code: "INTERNAL_ERROR",
+      });
     }
   },
 );

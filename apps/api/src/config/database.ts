@@ -1,26 +1,17 @@
 import { PrismaClient } from "../generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { env } from "./env.js";
+import { resolveDatabaseSsl } from "./databaseSsl.js";
 import { logger } from "../utils/logger.js";
 
 const prismaClientSingleton = () => {
-  const connectionString = env.DATABASE_URL;
-  const isRemoteDb =
-    env.NODE_ENV === "production" ||
-    Boolean(process.env.RENDER) ||
-    connectionString.includes("render.com") ||
-    connectionString.includes("sslmode=") ||
-    (!connectionString.includes("localhost") &&
-      !connectionString.includes("127.0.0.1"));
-
   const adapter = new PrismaPg({
-    connectionString,
+    ...resolveDatabaseSsl(env.DATABASE_URL, env),
     max: 10,
     min: 0,
     connectionTimeoutMillis: 30_000,
     idleTimeoutMillis: 30_000,
     allowExitOnIdle: true,
-    ...(isRemoteDb ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 
   return new PrismaClient({ adapter });

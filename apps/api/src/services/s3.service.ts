@@ -18,19 +18,31 @@ const s3Client = new S3Client({
   endpoint: env.AWS_S3_ENDPOINT,
   // Required if using Cloudflare R2 or MinIO
   forcePathStyle: !!env.AWS_S3_ENDPOINT,
+  // Otherwise presigned upload URLs carry the checksum of an empty file
+  requestChecksumCalculation: "WHEN_REQUIRED",
 });
 
 export const s3Service = {
+  /**
+   * The size and type are part of the signature, so storage refuses an upload
+   * that differs from what was declared.
+   */
   async createPresignedPutUrl(
     key: string,
     contentType: string,
+    sizeBytes: number,
   ): Promise<string> {
     const command = new PutObjectCommand({
       Bucket: env.AWS_S3_BUCKET,
       Key: key,
       ContentType: contentType,
+      ContentLength: sizeBytes,
     });
-    return getSignedUrl(s3Client, command, { expiresIn: 600 });
+    return getSignedUrl(s3Client, command, {
+      expiresIn: 600,
+      // content-length is signed by default, content-type is not
+      signableHeaders: new Set(["content-type"]),
+    });
   },
 
   async getPresignedGetUrl(key: string): Promise<string> {

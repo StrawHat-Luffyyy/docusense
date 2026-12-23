@@ -1,5 +1,6 @@
 import express, { Request, Response, NextFunction } from "express";
 import { db } from "../config/database.js";
+import { rateLimiters } from "../middleware/rateLimit.middleware.js";
 
 export const publicRouter = express.Router();
 
@@ -8,6 +9,7 @@ export const publicRouter = express.Router();
  */
 publicRouter.get(
   "/documents/:token",
+  rateLimiters.public,
   async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
     try {
@@ -16,7 +18,11 @@ publicRouter.get(
         return res.status(400).json({ error: "Invalid token" });
       }
       const document = await db.document.findUnique({
-        where: { sharingToken: token },
+        where: {
+          sharingToken: token,
+          isPublic: true,
+          status: { not: "DELETED" },
+        },
         select: {
           filename: true,
           status: true,
