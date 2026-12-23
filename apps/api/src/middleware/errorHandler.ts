@@ -28,7 +28,9 @@ function toClientError(err: any): {
   }
   // Only errors made by http-errors carry `expose`. Other libraries also set
   // `status`, but there it describes an upstream call, not this request.
-  if (err?.expose === true && err.status >= 400 && err.status < 500) {
+  // A path like /%F0 cannot be decoded: Express reports that as a URIError.
+  const isRequestError = err?.expose === true || err instanceof URIError;
+  if (isRequestError && err.status >= 400 && err.status < 500) {
     return {
       status: err.status,
       error: HTTP_ERROR_MESSAGES[err.status] ?? "Invalid request",
