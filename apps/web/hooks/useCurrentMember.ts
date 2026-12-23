@@ -7,6 +7,6 @@ import { useAuth } from "@clerk/nextjs";
 export function useCurrentMember() {
   const { orgRole } = useAuth();
   return {
-    canManageDocuments: /admin|owner|creator/i.test(orgRole ?? ""),
+    canManageDocuments: /^(org:)?(admin|owner|creator)$/i.test(orgRole ?? ""),
   };
 }

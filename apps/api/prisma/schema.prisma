@@ -59,9 +59,12 @@ model Document {
   storageKey String
   status     DocumentStatus @default(PENDING)
 
-  isPublic     Boolean   @default(false)
-  sharingToken String?   @unique
-  sharedAt     DateTime?
+  isPublic          Boolean   @default(false)
+  sharingToken      String?   @unique
+  sharedAt          DateTime?
+  /// Links made before this existed only showed file details, so they stay that way
+  /// until somebody shares the document again.
+  shareIncludesFile Boolean   @default(false)
 
   pageCount       Int?
   wordCount       Int?
