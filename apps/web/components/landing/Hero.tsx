@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 import {
   Database,
   Search,
@@ -13,13 +14,18 @@ import {
 } from "lucide-react";
 
 export function Hero() {
-  const [step, setStep] = useState(0);
+  const [sequenceStep, setStep] = useState(0);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [hoveredCitation, setHoveredCitation] = useState<string | null>(null);
   const [activeCitation, setActiveCitation] = useState<string | null>(null);
   const demoRef = useRef<HTMLDivElement>(null);
 
+  const reducedMotion = usePrefersReducedMotion();
+  // Without motion, go straight to the finished answer
+  const step = reducedMotion ? 5 : sequenceStep;
+
   useEffect(() => {
+    if (reducedMotion) return;
     // Sequence timing
     const timers = [
       setTimeout(() => setStep(1), 1000), // Show query
@@ -29,10 +35,10 @@ export function Hero() {
       setTimeout(() => setStep(5), 8000), // Done
     ];
     return () => timers.forEach(clearTimeout);
-  }, []);
+  }, [reducedMotion]);
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!demoRef.current) return;
+    if (!demoRef.current || reducedMotion) return;
     const rect = demoRef.current.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
@@ -85,7 +91,8 @@ export function Hero() {
 
         {/* Interactive Product Demo */}
         <div
-          className="mt-16 mx-auto max-w-5xl relative z-20 group"
+          id="demo"
+          className="mt-16 mx-auto max-w-5xl relative z-20 group scroll-mt-24"
           ref={demoRef}
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
@@ -103,14 +110,14 @@ export function Hero() {
               </div>
               <div className="flex-1 flex justify-center">
                 <div className="h-6 w-64 rounded bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 flex items-center px-2 text-[10px] text-zinc-500 font-mono gap-2">
-                  <Lock className="w-3 h-3" /> docusense.io/chat
+                  <Lock className="w-3 h-3" /> DocuSense chat
                 </div>
               </div>
             </div>
 
             <div className="flex flex-1 overflow-hidden">
               {/* Sidebar */}
-              <div className="w-64 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-950/30 p-4 flex flex-col gap-6">
+              <div className="w-64 shrink-0 border-r border-zinc-200 dark:border-zinc-800 bg-zinc-50/30 dark:bg-zinc-950/30 p-4 hidden md:flex flex-col gap-6">
                 <div className="flex items-center gap-2 px-2 text-sm font-bold text-zinc-900 dark:text-white">
                   <Database className="h-4 w-4 text-indigo-500" /> DocuSense
                 </div>
@@ -124,15 +131,12 @@ export function Hero() {
                   <div className="flex items-center gap-2 px-2 py-1.5 rounded text-zinc-600 dark:text-zinc-400 text-sm">
                     <FileText className="h-4 w-4" /> Documents
                   </div>
-                  <div className="flex items-center gap-2 px-2 py-1.5 rounded text-zinc-600 dark:text-zinc-400 text-sm">
-                    <Users className="h-4 w-4" /> Collections
-                  </div>
                 </div>
               </div>
 
               {/* Main Content */}
-              <div className="flex-1 flex flex-col relative bg-white dark:bg-zinc-900">
-                <div className="flex-1 p-6 overflow-y-auto space-y-6 flex flex-col">
+              <div className="flex-1 min-w-0 flex flex-col relative bg-white dark:bg-zinc-900">
+                <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6 flex flex-col">
                   {/* User Query */}
                   <div
                     className={`flex justify-end transition-all duration-500 ${step >= 1 ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}
@@ -160,11 +164,11 @@ export function Hero() {
                       <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center flex-shrink-0 border border-indigo-200 dark:border-indigo-800/50">
                         <FileSearch className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                       </div>
-                      <div className="flex-1 space-y-3 pt-1">
+                      <div className="flex-1 min-w-0 space-y-3 pt-1">
                         <div className="text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
                           Retrieved Context
                         </div>
-                        <div className="grid grid-cols-2 gap-3 max-w-xl">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
                           <div
                             className={`p-3 rounded-lg border transition-colors ${hoveredCitation === "doc1" || activeCitation === "doc1" ? "border-indigo-500 bg-indigo-50/50 dark:bg-indigo-500/10" : "border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50"}`}
                           >
@@ -220,14 +224,16 @@ export function Hero() {
                               The organization requires multi-factor
                               authentication for all internal administrative
                               systems
-                              <span
+                              <button
+                                type="button"
+                                aria-label="Show source 1"
                                 className="inline-flex items-center justify-center ml-1 w-4 h-4 rounded-sm bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-[9px] font-mono text-zinc-500 cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-900/30 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-200 dark:hover:border-indigo-800 transition-colors"
                                 onMouseEnter={() => setHoveredCitation("doc1")}
                                 onMouseLeave={() => setHoveredCitation(null)}
                                 onClick={() => setActiveCitation("doc1")}
                               >
                                 1
-                              </span>
+                              </button>
                               .
                             </li>
                             <li
@@ -250,7 +256,7 @@ export function Hero() {
                         {step === 5 && (
                           <div className="flex gap-2 animate-fade-in text-[10px] text-zinc-400 pt-2 border-t border-zinc-100 dark:border-zinc-800/50">
                             <CheckCircle2 className="w-3.5 h-3.5" /> Answer
-                            generated using 2 verified sources
+                            based on 2 sources
                           </div>
                         )}
                       </div>
@@ -260,7 +266,7 @@ export function Hero() {
 
                 {/* Document Preview Panel (Slide in) */}
                 <div
-                  className={`absolute top-0 right-0 w-80 h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${activeCitation ? "translate-x-0" : "translate-x-full"}`}
+                  className={`absolute top-0 right-0 w-full sm:w-80 h-full bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 shadow-2xl transition-[transform,visibility] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${activeCitation ? "translate-x-0" : "translate-x-full invisible"}`}
                 >
                   <div className="h-12 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between px-3 bg-zinc-50 dark:bg-zinc-950/50">
                     <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-2">
@@ -268,6 +274,8 @@ export function Hero() {
                       Q3_Security_Guidelines.pdf
                     </div>
                     <button
+                      type="button"
+                      aria-label="Close source"
                       onClick={() => setActiveCitation(null)}
                       className="p-1 rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-500"
                     >
@@ -305,28 +313,5 @@ export function Hero() {
         </div>
       </div>
     </section>
-  );
-}
-
-// Temporary icon stub since Users isn't imported from lucide-react in the original imports
-function Users(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
   );
 }

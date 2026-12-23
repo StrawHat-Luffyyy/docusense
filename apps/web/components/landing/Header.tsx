@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { Database } from "lucide-react";
+import { DOCS_URL } from "./links";
 
 export function Header() {
   const [scrolled, setScrolled] = useState(false);
@@ -48,13 +49,13 @@ export function Header() {
               How it works
             </Link>
             <Link
-              href="#security"
+              href="#sources"
               className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
             >
-              Security
+              Sources
             </Link>
             <Link
-              href="#docs"
+              href={DOCS_URL}
               className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
             >
               Docs
@@ -62,7 +63,7 @@ export function Header() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-4 sm:gap-6 whitespace-nowrap">
           <Link
             href="/sign-in"
             className="text-sm font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white transition-colors"
