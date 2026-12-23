@@ -13,12 +13,21 @@ import {
   Building,
   Globe,
 } from "lucide-react";
+import { API_BASE_URL } from "@/lib/api/client";
+import {
+  ApiError,
+  getErrorMessage,
+  NETWORK_ERROR_MESSAGE,
+} from "@/lib/api/errors";
+import { STATUS_STYLES } from "@/lib/documentStatus";
+import { formatBytes, formatDateTime } from "@/lib/format";
+import type { DocumentStatus } from "@/lib/types";
 
 interface SharedDoc {
   filename: string;
-  status: string;
-  pageCount: number;
-  chunkCount: number;
+  status: DocumentStatus;
+  pageCount: number | null;
+  chunkCount: number | null;
   sharedAt: string;
   sizeBytes: number;
   mimeType: string;
@@ -26,32 +35,6 @@ interface SharedDoc {
   updatedAt: string;
   indexedAt: string | null;
   workspaceName: string;
-}
-
-const STATUS_STYLES: Record<string, string> = {
-  INDEXED: "bg-success/15 text-success",
-  PROCESSING: "bg-warning/15 text-warning",
-  PENDING: "bg-muted text-muted-foreground",
-  FAILED: "bg-destructive/15 text-destructive",
-  DELETED: "bg-muted text-muted-foreground",
-};
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
-}
-
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function MetadataRow({
@@ -87,25 +70,22 @@ export default function SharedDocumentPage() {
 
     const fetchDocument = async () => {
       try {
-        const apiBaseUrl =
-          process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
         const response = await fetch(
-          `${apiBaseUrl}/api/public/documents/${token}`,
-          {
-            cache: "no-store",
-          },
-        );
-        if (!response.ok) {
-          throw new Error("Document not found or access revoked.");
+          `${API_BASE_URL}/api/public/documents/${encodeURIComponent(token)}`,
+          { cache: "no-store" },
+        ).catch(() => {
+          throw new ApiError(NETWORK_ERROR_MESSAGE);
+        });
+        if (response.status === 404) {
+          throw new ApiError(
+            "This link is not valid, or sharing was turned off.",
+          );
         }
+        if (!response.ok) throw new Error(`Status ${response.status}`);
         const data = await response.json();
         setDoc(data.document);
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError("Failed to load document");
-        }
+      } catch (err) {
+        setError(getErrorMessage(err, "Could not load this document."));
       } finally {
         setLoading(false);
       }
@@ -118,7 +98,7 @@ export default function SharedDocumentPage() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <p className="text-muted-foreground animate-pulse">
-          Loading secure document...
+          Loading shared document...
         </p>
       </div>
     );
@@ -132,7 +112,7 @@ export default function SharedDocumentPage() {
             !
           </div>
           <h1 className="text-xl font-bold text-foreground mb-2">
-            Access Denied
+            Can&apos;t open this document
           </h1>
           <p className="text-muted-foreground">{error}</p>
         </div>
@@ -158,12 +138,12 @@ export default function SharedDocumentPage() {
                   {doc.filename}
                 </h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Shared securely via DocuSense
+                  Shared via DocuSense
                 </p>
               </div>
               <span
                 className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wide font-semibold px-2.5 py-1 rounded-full ${
-                  STATUS_STYLES[doc.status] ?? STATUS_STYLES.PENDING
+                  STATUS_STYLES[doc.status]
                 }`}
               >
                 {doc.status === "INDEXED" && (
@@ -196,7 +176,7 @@ export default function SharedDocumentPage() {
             <MetadataRow
               icon={FileText}
               label="Pages"
-              value={doc.pageCount ? String(doc.pageCount) : "—"}
+              value={doc.pageCount ? String(doc.pageCount) : "Unknown"}
             />
             <MetadataRow
               icon={Layers}
@@ -217,23 +197,23 @@ export default function SharedDocumentPage() {
             <MetadataRow
               icon={Calendar}
               label="Created"
-              value={formatDate(doc.createdAt)}
+              value={formatDateTime(doc.createdAt)}
             />
             <MetadataRow
               icon={Clock}
               label="Last Updated"
-              value={formatDate(doc.updatedAt)}
+              value={formatDateTime(doc.updatedAt)}
             />
             <MetadataRow
               icon={Globe}
               label="Shared On"
-              value={formatDate(doc.sharedAt)}
+              value={formatDateTime(doc.sharedAt)}
             />
             {doc.indexedAt && (
               <MetadataRow
                 icon={CheckCircle}
                 label="Indexed At"
-                value={formatDate(doc.indexedAt)}
+                value={formatDateTime(doc.indexedAt)}
               />
             )}
           </div>

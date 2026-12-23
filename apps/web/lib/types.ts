@@ -1,0 +1,89 @@
+export type DocumentStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "INDEXED"
+  | "FAILED"
+  | "DELETED";
+
+export interface DocumentItem {
+  id: string;
+  filename: string;
+  status: DocumentStatus;
+  /** Why processing failed, safe to show. Null unless the status is FAILED. */
+  processingError?: string | null;
+  isPublic: boolean;
+  sharingToken: string | null;
+  pageCount: number | null;
+  chunkCount: number | null;
+  sizeBytes: number | null;
+  mimeType: string | null;
+  indexedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  filename: string;
+  action: string;
+  status: string;
+  timestamp: string;
+  sizeBytes: number;
+}
+
+/** The parts of GET /api/analytics that the app shows. */
+export interface AnalyticsData {
+  knowledgeBase: {
+    totalChunks: number;
+    storageUsedBytes: number;
+    statusBreakdown: Partial<Record<DocumentStatus, number>>;
+  };
+  usage: {
+    queryCount: number;
+    queryLimit: number;
+  };
+  activityFeed: ActivityItem[];
+}
+
+export interface Citation {
+  documentId: string;
+  documentName: string;
+  pageNumber: number | null;
+  chunkIndex: number;
+  chunkId: string;
+  contentPreview: string;
+  score: number;
+}
+
+export interface RetrievalMetadata {
+  retrievalTimeMs: number;
+  generationTimeMs: number;
+  chunksRetrieved: number;
+  avgConfidence: number;
+  citationCount: number;
+  embeddingModel: string;
+  llmModel: string;
+}
+
+/**
+ * How an assistant message ended.
+ * - interrupted: the connection closed before the server said it was done
+ * - stopped: the user pressed Stop
+ */
+export type MessageStatus =
+  | "streaming"
+  | "done"
+  | "stopped"
+  | "interrupted"
+  | "error";
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  status: MessageStatus;
+  citations?: Citation[];
+  metadata?: RetrievalMetadata;
+  /** Set when status is "error". */
+  error?: { message: string; canRetry: boolean };
+}

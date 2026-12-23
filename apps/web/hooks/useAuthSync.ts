@@ -1,30 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@clerk/nextjs";
-import { apiClient } from "../lib/api/client";
+import { apiClient } from "@/lib/api/client";
 
+/**
+ * Makes sure the API knows the signed-in user and the active organization.
+ * Runs once per user and organization.
+ */
 export function useAuthSync() {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, isSignedIn, userId, orgId } = useAuth();
 
   const query = useQuery({
-    queryKey: ["authSync"],
+    queryKey: ["authSync", userId, orgId ?? null],
     queryFn: async () => {
-      const token = await getToken();
-      const response = await apiClient.post(
-        "/api/auth/sync",
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-      );
-      return response.data;
+      await apiClient.post("/api/auth/sync", {});
+      return true;
     },
     enabled: isLoaded && isSignedIn,
     staleTime: Infinity,
   });
+
   return {
-    ...query,
-    isSyncing: query.isLoading || query.isFetching,
+    /** The first sync only. A later refetch must not hide the page. */
+    isSyncing: query.isLoading,
+    /** Set only when there was never a successful sync to fall back on. */
+    syncError: query.data ? null : query.error,
+    retrySync: query.refetch,
   };
 }
