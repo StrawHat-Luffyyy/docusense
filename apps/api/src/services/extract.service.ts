@@ -1,8 +1,8 @@
-import { extname } from "path";
-import { Worker } from "worker_threads";
 import { UnrecoverableError } from "bullmq";
 import { logger } from "../utils/logger.js";
 import type { DocxFailure, DocxResult } from "./extract-docx.thread.js";
+import type { PdfFailure } from "./extract-pdf.thread.js";
+import { readInThread, type ThreadFailure } from "./extract-thread.js";
 import { FILE_TYPES } from "./extract.types.js";
 import { extractPdfPages } from "./pdf.service.js";
 
@@ -22,17 +22,27 @@ export interface ExtractedText {
  * Word files are zips of XML. Reading 10 MB of XML (roughly 800 full pages)
  * takes about 500 MB of memory, so larger ones are refused.
  */
-const DOCX_LIMITS = {
-  unpackedBytes: 20 * 1024 * 1024,
-  memoryMb: 512,
-  timeoutMs: 120_000,
-};
+const DOCX_UNPACKED_BYTES = 20 * 1024 * 1024;
+const DOCX_LIMITS = { heapMb: 512, buffersMb: 300, timeoutMs: 120_000 };
 
-const DOCX_FAILURES: Record<DocxFailure, string> = {
+type Failures<Reason extends string> = Record<
+  ThreadFailure<Reason>["failure"],
+  string
+>;
+
+const DOCX_FAILURES: Failures<DocxFailure> = {
   NOT_DOCX: "This file is not a valid Word document (.docx).",
   TOO_LARGE:
     "This Word document has too much content to read. Split it into smaller files and upload them separately.",
   UNREADABLE: "This Word document could not be read. The file may be damaged.",
+};
+
+const PDF_FAILURES: Failures<PdfFailure> = {
+  PASSWORD:
+    "This PDF is password protected. Remove the password and upload it again.",
+  TOO_LARGE:
+    "This PDF has too much content to read. Split it into smaller files and upload them separately.",
+  UNREADABLE: "This PDF could not be read. The file may be damaged.",
 };
 
 /** Old .doc files and password protected .docx files both start like this */
@@ -45,45 +55,12 @@ async function readPdf(file: Buffer): Promise<string[]> {
   if (!looksLikePdf(file)) {
     throw new DocumentError("This file is not a valid PDF.");
   }
-  try {
-    return await extractPdfPages(file);
-  } catch (error) {
-    logger.warn({ err: error }, "PDF could not be parsed");
-    throw new DocumentError(
-      (error as Error)?.name === "PasswordException"
-        ? "This PDF is password protected. Remove the password and upload it again."
-        : "This PDF could not be read. The file may be damaged.",
-    );
+  const result = await extractPdfPages(file);
+  if ("failure" in result) {
+    logger.warn(result, "PDF could not be read");
+    throw new DocumentError(PDF_FAILURES[result.failure]);
   }
-}
-
-/** Reads the file in a thread that can be stopped when it needs too much. */
-function runDocxThread(file: Buffer): Promise<DocxResult> {
-  return new Promise((resolve) => {
-    // A .ts file in development and tests, a .js file once built
-    const name = `./extract-docx.thread${extname(import.meta.url)}`;
-    const thread = new Worker(new URL(name, import.meta.url), {
-      workerData: { file, maxBytes: DOCX_LIMITS.unpackedBytes },
-      resourceLimits: { maxOldGenerationSizeMb: DOCX_LIMITS.memoryMb },
-    });
-    const timer = setTimeout(() => {
-      resolve({ failure: "TOO_LARGE", detail: "timeout" });
-      void thread.terminate();
-    }, DOCX_LIMITS.timeoutMs);
-
-    thread.on("message", resolve);
-    thread.on("error", (error: NodeJS.ErrnoException) => {
-      const isTooLarge = error.code === "ERR_WORKER_OUT_OF_MEMORY";
-      resolve({
-        failure: isTooLarge ? "TOO_LARGE" : "UNREADABLE",
-        detail: String(error),
-      });
-    });
-    thread.on("exit", () => {
-      clearTimeout(timer);
-      resolve({ failure: "UNREADABLE", detail: "thread ended early" });
-    });
-  });
+  return result.pages;
 }
 
 async function readDocx(file: Buffer): Promise<string> {
@@ -92,7 +69,11 @@ async function readDocx(file: Buffer): Promise<string> {
       "This Word document is password protected or in the old .doc format. Save it as a .docx file without a password and upload it again.",
     );
   }
-  const result = await runDocxThread(file);
+  const result = await readInThread<DocxResult, DocxFailure>(
+    "extract-docx.thread",
+    { file, maxBytes: DOCX_UNPACKED_BYTES },
+    DOCX_LIMITS,
+  );
   if ("failure" in result) {
     logger.warn(result, "Word document could not be read");
     throw new DocumentError(DOCX_FAILURES[result.failure]);

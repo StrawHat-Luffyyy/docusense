@@ -3,7 +3,9 @@ import { createRequire } from "module";
 import { readFileSync } from "fs";
 import path from "path";
 import { chunkingService } from "../../services/chunking.service.js";
+import { readInThread } from "../../services/extract-thread.js";
 import { extractPdfPages } from "../../services/pdf.service.js";
+import { nestedFormsPdf, onePagePdf } from "../helpers/pdf.js";
 
 const require = createRequire(import.meta.url);
 const pdfParse = require("pdf-parse");
@@ -12,6 +14,12 @@ const samples = path.join(
   "test/data",
 );
 const sample = (name: string) => readFileSync(path.join(samples, name));
+
+async function pagesOf(file: Buffer): Promise<string[]> {
+  const result = await extractPdfPages(file);
+  if ("failure" in result) throw new Error(JSON.stringify(result));
+  return result.pages;
+}
 
 describe("extractPdfPages", () => {
   // The second file has form feeds inside its text, which are not page breaks
@@ -39,7 +47,7 @@ describe("extractPdfPages", () => {
   ])(
     "finds known text of $file on the right page",
     async ({ file, pageCount, known }) => {
-      const pages = await extractPdfPages(sample(file));
+      const pages = await pagesOf(sample(file));
       const chunks = await chunkingService.splitPages(pages);
 
       expect(pages).toHaveLength(pageCount);
@@ -54,13 +62,58 @@ describe("extractPdfPages", () => {
 
   it("keeps the line breaks pdf-parse makes by default", async () => {
     const file = sample("04-valid.pdf");
-    const pages = await extractPdfPages(file);
+    const pages = await pagesOf(file);
     const { text } = await pdfParse(file);
 
     expect(pages.map((page) => `\n\n${page}`).join("")).toBe(text);
   });
 
-  it("throws for a damaged file", async () => {
-    await expect(extractPdfPages(sample("03-invalid.pdf"))).rejects.toThrow();
+  it("reports a damaged file", async () => {
+    expect(await extractPdfPages(sample("03-invalid.pdf"))).toMatchObject({
+      failure: "UNREADABLE",
+    });
   });
+});
+
+describe("hostile PDFs", () => {
+  /** How long the process could not do anything else while `work` ran. */
+  async function longestPause(work: Promise<unknown>) {
+    let last = Date.now();
+    let longest = 0;
+    const timer = setInterval(() => {
+      longest = Math.max(longest, Date.now() - last);
+      last = Date.now();
+    }, 10);
+    await work;
+    clearInterval(timer);
+    return longest;
+  }
+
+  it("refuses a small file that claims millions of pages", async () => {
+    const file = onePagePdf("BT /F 1 Tf (hi) Tj ET", { pageCount: 3_000_000 });
+    expect(file.length).toBeLessThan(1000);
+
+    expect(await extractPdfPages(file)).toMatchObject({ failure: "TOO_LARGE" });
+  }, 60_000);
+
+  it("stops a file that unpacks to more memory than allowed", async () => {
+    // 800 MB of spaces, about 800 KB as a file
+    const file = onePagePdf(Buffer.alloc(800 * 1024 * 1024, " "));
+    expect(file.length).toBeLessThan(1024 * 1024);
+
+    const reading = extractPdfPages(file);
+    expect(await longestPause(reading)).toBeLessThan(2000);
+    expect(await reading).toEqual({ failure: "TOO_LARGE", detail: "buffers" });
+  }, 60_000);
+
+  it("stops a file that never finishes, and keeps the process free", async () => {
+    const reading = readInThread(
+      "extract-pdf.thread",
+      { file: nestedFormsPdf(12), maxPages: 10, maxCharacters: 1e9 },
+      { heapMb: 4096, buffersMb: 4096, timeoutMs: 3000 },
+    );
+
+    expect(await longestPause(reading)).toBeLessThan(2000);
+    expect(await reading).toEqual({ failure: "TOO_LARGE", detail: "timeout" });
+  }, 60_000);
 });
