@@ -344,6 +344,16 @@ describe("upload and process", () => {
       expect((await process()).status).toBe(202);
     });
 
+    it("removes the upload even if the queue is down", async () => {
+      mocks.enqueue.mockRejectedValueOnce(new Error("redis is down"));
+      expect((await process()).status).toBe(503);
+      expect(mocks.s3.deleteObject.mock.calls).toEqual([[uploadKey]]);
+      expect(storedDocument()).toMatchObject({
+        status: "FAILED",
+        storageKey: finalKey,
+      });
+    });
+
     it("leaves no copy behind when the document is deleted meanwhile", async () => {
       mocks.s3.copyObject.mockImplementation(async () => {
         await request(app).delete(`/api/documents/${DOC}`);

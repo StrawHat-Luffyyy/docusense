@@ -196,7 +196,13 @@ documentsRouter.post(
       let isCopied = false;
       try {
         // Only after the claim: a second request could copy a replaced file
-        if (isUpload) await s3Service.copyObject(storageKey, finalKey);
+        if (isUpload) {
+          await s3Service.copyObject(storageKey, finalKey);
+          // Now, because nothing knows this key any more after a failure below
+          await s3Service.deleteObject(storageKey).catch((err) => {
+            logger.warn({ err, documentId: id }, "Upload was not removed");
+          });
+        }
         isCopied = true;
         const isKept = await db.document.count({
           where: { id, status: "PROCESSING" },
@@ -223,11 +229,6 @@ documentsRouter.post(
           },
         });
         throw new AppError(503, "Queue unavailable", "QUEUE_UNAVAILABLE");
-      }
-      if (isUpload) {
-        await s3Service.deleteObject(storageKey).catch((err) => {
-          logger.warn({ err, documentId: id }, "Upload copy was not removed");
-        });
       }
 
       res.status(202).json({
