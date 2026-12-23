@@ -19,6 +19,9 @@ describe.skipIf(!settings)("the life of a document", () => {
   }, 120_000);
   afterAll(() => stack?.stop());
 
+  const filesOf = async (tenant: string) =>
+    (await stack.s3.list()).filter((key) => key.includes(tenant));
+
   it.each([
     {
       filename: "handbook.pdf",
@@ -68,7 +71,7 @@ describe.skipIf(!settings)("the life of a document", () => {
         chunkCount: page ? 3 : 1,
       });
       expect(stack.fakes.vectors(tenant, id)).toHaveLength(document.chunkCount);
-      expect(await stack.s3.list(tenant)).toEqual([key]);
+      expect(await filesOf(tenant)).toEqual([key]);
 
       const answer = await person.ask("How many vacation days do I get?");
       expect(answer.isDone).toBe(true);
@@ -116,7 +119,7 @@ describe.skipIf(!settings)("the life of a document", () => {
       expect(await person.document(id)).toBeUndefined();
       expect((await fetch(opened.body.url)).status).toBe(404);
       expect(stack.fakes.vectors(tenant)).toEqual([]);
-      expect(await stack.s3.list(tenant)).toEqual([]);
+      expect(await filesOf(tenant)).toEqual([]);
       const left = await stack.sql.query(
         `SELECT (SELECT count(*)::int FROM "Document") AS documents,
                 (SELECT count(*)::int FROM "DocumentChunk") AS chunks,
