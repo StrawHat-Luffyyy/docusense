@@ -74,7 +74,7 @@ export default function DashboardLayout({
 
   // This area is dark in both themes, so its colour tokens must be too
   return (
-    <div className="dark flex flex-col h-dvh overflow-hidden bg-zinc-950 font-sans text-zinc-300">
+    <div className="dark [color-scheme:dark] flex flex-col h-dvh overflow-hidden bg-zinc-950 font-sans text-zinc-300">
       {/* Top Header */}
       <header className="h-14 shrink-0 border-b border-white/5 bg-zinc-950/80 backdrop-blur-md flex items-center justify-between gap-3 px-3 sm:px-6 relative z-20">
         <div className="flex shrink-0 items-center gap-2">
