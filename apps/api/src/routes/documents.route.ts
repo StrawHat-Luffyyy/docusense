@@ -5,6 +5,12 @@ import {
   requireRole,
 } from "../middleware/auth.middleware.js";
 import { validateBody, validateUuidParam } from "../middleware/validate.js";
+import { removeAbandonedUploads } from "../services/abandoned-uploads.service.js";
+import {
+  FILE_MISSING_MESSAGE,
+  FILE_TYPES,
+  MAX_FILE_BYTES,
+} from "../services/extract.types.js";
 import { s3Service } from "../services/s3.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
@@ -18,9 +24,6 @@ import { logger } from "../utils/logger.js";
 
 export const documentsRouter = express.Router();
 
-const ALLOWED_MIME_TYPES = ["application/pdf"];
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-
 const uploadInitSchema = z.object({
   filename: z
     .string("Filename is required")
@@ -28,13 +31,13 @@ const uploadInitSchema = z.object({
     .min(1, "Filename is required")
     .max(255, "Filename is too long"),
   contentType: z.enum(
-    ALLOWED_MIME_TYPES,
-    "File type not supported. Only PDF files are allowed.",
+    Object.values(FILE_TYPES),
+    "File type not supported. Upload a PDF, Word (.docx) or text (.txt) file.",
   ),
   sizeBytes: z
     .int("Valid file sizeBytes is required")
     .positive("Valid file sizeBytes is required")
-    .max(MAX_UPLOAD_BYTES, "File exceeds 50MB limit"),
+    .max(MAX_FILE_BYTES, "File exceeds 50MB limit"),
 });
 
 const shareSchema = z.object({
@@ -120,7 +123,7 @@ documentsRouter.post(
 );
 
 /**
- * Start processing an uploaded file
+ * Start processing an uploaded file, or try again after it failed
  */
 documentsRouter.post(
   "/:id/process",
@@ -151,10 +154,16 @@ documentsRouter.post(
 
       const storedSize = await s3Service.getObjectSize(storageKey);
       if (storedSize === null) {
-        throw new AppError(400, "File not found in storage", "FILE_MISSING");
+        // A failed document shows why. A pending one may still be uploading.
+        await db.document.updateMany({
+          where: { id, status: "FAILED" },
+          data: { processingError: FILE_MISSING_MESSAGE },
+        });
+        throw new AppError(400, FILE_MISSING_MESSAGE, "FILE_MISSING");
       }
-      if (storedSize !== document.sizeBytes || storedSize > MAX_UPLOAD_BYTES) {
-        const error = "The uploaded file does not match the declared size";
+      if (storedSize !== document.sizeBytes || storedSize > MAX_FILE_BYTES) {
+        const error =
+          "The uploaded file is not the size it should be. Please upload it again.";
         await db.document.updateMany({
           where: startable,
           data: { status: "FAILED", processingError: error },
@@ -261,6 +270,7 @@ documentsRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const tenantId = req.tenantId!;
+      await removeAbandonedUploads(tenantId);
 
       const documents = await db.document.findMany({
         where: { organizationId: tenantId, status: { not: "DELETED" } },
@@ -272,6 +282,7 @@ documentsRouter.get(
           processingError: true,
           isPublic: true,
           sharingToken: true,
+          shareIncludesFile: true,
           pageCount: true,
           wordCount: true,
           chunkCount: true,

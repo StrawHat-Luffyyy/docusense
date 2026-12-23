@@ -41,7 +41,7 @@ describe("chunkingService.splitPages", () => {
     );
     for (const { content, pageNumber } of chunks) {
       expect(new Set(content.split(/\s+/))).toEqual(
-        new Set([words[pageNumber - 1]]),
+        new Set([words[pageNumber! - 1]]),
       );
     }
   });

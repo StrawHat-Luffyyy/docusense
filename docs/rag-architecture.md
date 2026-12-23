@@ -1,6 +1,6 @@
 # RAG Architecture: DocuSense
 
-How DocuSense turns uploaded PDFs into answers with sources.
+How DocuSense turns uploaded documents (PDF, Word and plain text) into answers with sources.
 
 ## Contents
 
@@ -22,9 +22,9 @@ How DocuSense turns uploaded PDFs into answers with sources.
 ```mermaid
 flowchart LR
     subgraph Ingestion["Ingestion (worker process)"]
-        A[PDF in S3] --> B[BullMQ job]
+        A[File in S3] --> B[BullMQ job]
         B --> C[Check size and type]
-        C --> D[Extract text per page]
+        C --> D[Extract text, per page for PDFs]
         D --> E[Split into chunks]
         E --> F[Gemini embeddings]
         F --> G[Chunks to PostgreSQL]
@@ -55,13 +55,27 @@ Model names and the vector size are set in one place, `apps/api/src/config/ai.ts
 
 1. Stop if the document was deleted. Skip it if it is not `PROCESSING`.
 2. Remove vectors and chunks left by an earlier attempt.
-3. Check the size of the stored file (at most 50 MB) before downloading it, then check that it starts like a PDF.
-4. Extract the text, split it, and embed the chunks (at most 5,000 per document).
+3. Check the size of the stored file (at most 50 MB) before downloading it.
+4. Extract the text (see [File types](#file-types)), split it, and embed the chunks (at most 5,000 per document).
 5. Save the chunk rows, then the vectors, then set the status to `INDEXED`.
 
-**Retries.** A job is tried up to 3 times with growing pauses. Chunk ids are `<documentId>_<index>`, so every attempt writes the same ids. The status stays `PROCESSING` between attempts and becomes `FAILED` only after the last one. A file that can never work (not a PDF, damaged, password protected, no text, too large) fails at once. `processingError` holds a readable reason, never a raw error message.
+**Retries.** A job is tried up to 3 times with growing pauses. Chunk ids are `<documentId>_<index>`, so every attempt writes the same ids. The status stays `PROCESSING` between attempts and becomes `FAILED` only after the last one. A file that can never work (wrong content, damaged, password protected, no text, too large) fails at once. `processingError` holds a readable reason, never a raw error message. `POST /api/documents/:id/process` also retries a `FAILED` document. It adds a new job, so the old failed one does not get in the way.
+
+**Abandoned uploads.** A document stays `PENDING` until its file has arrived and processing starts. If that has not happened after 24 hours, the row, the file and its place in the document count are removed the next time somebody in the workspace loads the document list.
 
 **Deleting during processing.** The delete route sets the status to `DELETED` before it removes anything, and the worker only finishes a document that is still `PROCESSING`. So either the route sees all vectors, or the worker notices the delete and removes what it wrote.
+
+### File types
+
+The type stored with the document decides how the file is read (`apps/api/src/services/extract.service.ts`). A file whose content is something else is refused.
+
+| Type         | Check                                                       | Pages |
+| ------------ | ----------------------------------------------------------- | ----- |
+| PDF          | Has a PDF header                                            | Yes   |
+| Word (.docx) | A zip with `word/document.xml`                              | No    |
+| Text (.txt)  | Valid UTF-8, or UTF-16 with a byte order mark, no NUL bytes | No    |
+
+A Word file is an untrusted zip. It is read in a separate thread with a limit of 512 MB of memory and 2 minutes, and the parts that hold text may unpack to at most 20 MB together. That is measured while unpacking, because a zip bomb lies about its size. Images are never unpacked and nothing is loaded from outside the file. Footnotes, headers, footers and comments are not indexed.
 
 ## Chunking and page numbers
 
@@ -72,6 +86,8 @@ Model names and the vector size are set in one place, `apps/api/src/config/ai.ts
 | Splitter   | `RecursiveCharacterTextSplitter` (`\n\n`, `\n`, space, any) |
 
 `pdf-parse` returns one long text without page breaks, so `pdf.service.ts` collects the text of each page while the file is parsed. Each page is split on its own. A chunk therefore never spans two pages and its page number is the position of the page in the PDF. That can differ from the number printed on the page.
+
+Word and text files have no fixed pages, so they are split as one text. Their chunks have `pageNumber: null` and the document has `pageCount: null`.
 
 ## Embeddings
 
@@ -191,7 +207,7 @@ The script runs the questions in `scripts/eval-dataset.json` through the same re
 
 ## Known limits
 
-- PDF only. Scanned PDFs without a text layer are refused, because there is no text recognition.
+- PDF, .docx and .txt only. Scanned PDFs without a text layer are refused, because there is no text recognition.
 - Tables and multi-column pages are read in the order the PDF stores them, which can mix columns.
 - Each question is answered on its own. Earlier messages are not sent to the model.
 - There is no minimum similarity score, so weak matches are still passed to the model.

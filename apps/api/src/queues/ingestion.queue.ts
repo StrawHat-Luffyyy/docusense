@@ -49,6 +49,8 @@ export const enqueueDocumentProcessing = async (payload: IngestionJob) => {
   });
   try {
     await Promise.race([
+      // No job id of our own: BullMQ ignores an id it still knows, so retrying
+      // a document whose job failed in the last 7 days would do nothing
       ingestionQueue.add("process-document", payload),
       timeout,
     ]);

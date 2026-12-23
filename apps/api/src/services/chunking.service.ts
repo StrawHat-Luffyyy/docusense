@@ -11,9 +11,13 @@ export const chunkingService = {
    * Splits page texts into overlapping chunks. `pages[0]` is page 1.
    *
    * Pages are split one at a time, so a chunk never spans two pages and its
-   * page number is always exact. Empty pages produce no chunks.
+   * page number is always exact. Empty pages produce no chunks. Files without
+   * pages come as one text, and their chunks have no page number.
    */
-  async splitPages(pages: string[]): Promise<ChunkWithPage[]> {
+  async splitPages(
+    pages: string[],
+    { hasPageNumbers = true } = {},
+  ): Promise<ChunkWithPage[]> {
     const splitter = new RecursiveCharacterTextSplitter({
       chunkSize: CHUNK_SIZE,
       chunkOverlap: CHUNK_OVERLAP,
@@ -24,7 +28,10 @@ export const chunkingService = {
     for (const [pageIndex, page] of pages.entries()) {
       const contents = await splitter.splitText(page.trim());
       for (const content of contents) {
-        results.push({ content, pageNumber: pageIndex + 1 });
+        results.push({
+          content,
+          pageNumber: hasPageNumbers ? pageIndex + 1 : null,
+        });
       }
     }
 

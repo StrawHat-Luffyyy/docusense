@@ -7,7 +7,7 @@ export interface Citation {
   documentId: string;
   /** Original filename of the source document */
   documentName: string;
-  /** Page number in the source PDF (null if unavailable) */
+  /** Page number in the source PDF (null for files without pages) */
   pageNumber: number | null;
   /** Sequential chunk index within the document */
   chunkIndex: number;
@@ -42,5 +42,6 @@ export interface RetrievedChunk {
  */
 export interface ChunkWithPage {
   content: string;
-  pageNumber: number;
+  /** Null for files without pages */
+  pageNumber: number | null;
 }
