@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DocumentLibrary } from "@/components/documents/DocumentLibrary";
 import { UploadModal } from "@/components/documents/UploadModal";
 import ShareModal from "@/components/ShareModal";
+import { DocumentViewerProvider } from "@/components/viewer/DocumentViewer";
 import { useCurrentMember } from "@/hooks/useCurrentMember";
 import { useDocumentUpload } from "@/hooks/useDocumentUpload";
 import {
@@ -20,7 +21,11 @@ export default function DashboardPage() {
   const { orgId } = useAuth();
   // The key starts everything over on an organization switch: the chat, a
   // running answer or upload, and open dialogs all belong to one workspace
-  return orgId ? <Workspace key={orgId} /> : null;
+  return orgId ? (
+    <DocumentViewerProvider key={orgId}>
+      <Workspace />
+    </DocumentViewerProvider>
+  ) : null;
 }
 
 type MobileTab = "chat" | "documents";

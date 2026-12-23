@@ -13,6 +13,8 @@ export interface DocumentItem {
   processingError?: string | null;
   isPublic: boolean;
   sharingToken: string | null;
+  /** The link opens the file itself. Older links only show its details. */
+  shareIncludesFile?: boolean;
   pageCount: number | null;
   chunkCount: number | null;
   sizeBytes: number | null;
@@ -53,6 +55,8 @@ export interface Citation {
   chunkId: string;
   contentPreview: string;
   score: number;
+  /** Set in a saved chat when the document is gone. The preview is then empty. */
+  isDeleted?: boolean;
 }
 
 export interface RetrievalMetadata {
