@@ -76,7 +76,9 @@ The type stored with the document decides how the file is read (`apps/api/src/se
 | Word (.docx) | A zip with `word/document.xml`                              | No    |
 | Text (.txt)  | Valid UTF-8, or UTF-16 with a byte order mark, no NUL bytes | No    |
 
-A Word file is an untrusted zip. It is read in a separate thread with a limit of 512 MB of memory and 2 minutes, and the parts that hold text may unpack to at most 20 MB together. That is measured while unpacking, because a zip bomb lies about its size. Images are never unpacked and nothing is loaded from outside the file. Footnotes, headers, footers and comments are not indexed.
+PDF and Word files are untrusted, and a few hundred bytes can be enough to keep a parser busy for hours. Each is read in a separate thread that is stopped after 2 minutes, or when it needs more than 512 MB of JavaScript heap or 300 MB of buffers. A PDF may have at most 10,000 pages.
+
+A Word file is a zip. The parts that hold text may unpack to at most 20 MB together. That is measured while unpacking, because a zip bomb lies about its size. Images are never unpacked and nothing is loaded from outside the file. Footnotes, headers, footers and comments are not indexed.
 
 ## Chunking and page numbers
 
@@ -86,7 +88,7 @@ A Word file is an untrusted zip. It is read in a separate thread with a limit of
 | Overlap    | 200 characters, within a page                               |
 | Splitter   | `RecursiveCharacterTextSplitter` (`\n\n`, `\n`, space, any) |
 
-`pdf-parse` returns one long text without page breaks, so `pdf.service.ts` collects the text of each page while the file is parsed. Each page is split on its own. A chunk therefore never spans two pages and its page number is the position of the page in the PDF. That can differ from the number printed on the page.
+`pdf-parse` returns one long text without page breaks, so `extract-pdf.thread.ts` collects the text of each page while the file is parsed. Each page is split on its own. A chunk therefore never spans two pages and its page number is the position of the page in the PDF. That can differ from the number printed on the page.
 
 Word and text files have no fixed pages, so they are split as one text. Their chunks have `pageNumber: null` and the document has `pageCount: null`.
 
