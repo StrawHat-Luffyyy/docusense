@@ -21,8 +21,7 @@ const summaryFields = {
 } satisfies Prisma.ConversationSelect;
 
 /** The same answer for a missing chat and for somebody else's */
-const notFound = () =>
-  new AppError(404, "Conversation not found", "NOT_FOUND");
+const notFound = () => new AppError(404, "Conversation not found", "NOT_FOUND");
 
 function titleFrom(question: string): string {
   const title = question.replace(/\s+/g, " ").trim();

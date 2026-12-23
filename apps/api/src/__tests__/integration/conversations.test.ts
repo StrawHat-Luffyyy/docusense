@@ -265,7 +265,8 @@ describe("PATCH and DELETE /api/conversations/:id", () => {
 
   it("limits the rate of writes, not of reads", async () => {
     const statuses = [];
-    for (let i = 0; i < 61; i++) statuses.push((await call(ONE_CHAT[2])).status);
+    for (let i = 0; i < 61; i++)
+      statuses.push((await call(ONE_CHAT[2])).status);
     expect(statuses.slice(0, 60)).toEqual(new Array(60).fill(404));
     expect(statuses[60]).toBe(429);
     expect((await call(["get", "/api/conversations"])).status).toBe(200);
