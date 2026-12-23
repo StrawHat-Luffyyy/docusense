@@ -7,7 +7,7 @@ import {
 } from "../middleware/auth.middleware.js";
 import { rateLimiters } from "../middleware/rateLimit.middleware.js";
 import { validateBody } from "../middleware/validate.js";
-import { chatService } from "../services/chat.service.js";
+import { chatService, RETRIEVAL_TOP_K } from "../services/chat.service.js";
 import { usageService } from "../services/usage.service.js";
 import { aiConfig } from "../config/ai.js";
 import { logger } from "../utils/logger.js";
@@ -99,7 +99,7 @@ chatRouter.post(
       const chunks = await chatService.retrieveContext(
         tenantId,
         message,
-        3,
+        RETRIEVAL_TOP_K,
         documentIds,
       );
       const retrievalTimeMs = Date.now() - retrievalStart;

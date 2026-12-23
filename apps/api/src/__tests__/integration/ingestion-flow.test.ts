@@ -296,18 +296,21 @@ describe("processDocument", () => {
     it.each([
       ["marked as deleted", () => (state.document.status = "DELETED")],
       ["already gone", () => (state.document = undefined)],
-    ])("removes its vectors when it is %s after the upsert", async (_n, del) => {
-      mocks.upsertChunks.mockImplementation(async (_t, _d, rows, vectors) => {
-        storeVectors(rows, vectors);
-        state.chunks = [];
-        del();
-      });
+    ])(
+      "removes its vectors when it is %s after the upsert",
+      async (_n, del) => {
+        mocks.upsertChunks.mockImplementation(async (_t, _d, rows, vectors) => {
+          storeVectors(rows, vectors);
+          state.chunks = [];
+          del();
+        });
 
-      await processDocument(job());
+        await processDocument(job());
 
-      expect(state.vectors.size).toBe(0);
-      expect(state.document?.status).not.toBe("INDEXED");
-    });
+        expect(state.vectors.size).toBe(0);
+        expect(state.document?.status).not.toBe("INDEXED");
+      },
+    );
 
     it("removes partial vectors when the delete made a step fail", async () => {
       mocks.upsertChunks.mockImplementation(async (_t, _d, rows, vectors) => {

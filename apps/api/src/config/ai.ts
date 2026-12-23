@@ -12,4 +12,8 @@ export const aiConfig = {
   embeddingDimensions: env.EMBEDDING_DIMENSIONS,
 } as const;
 
-export const genAI = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
+export const genAI = new GoogleGenAI({
+  apiKey: env.GEMINI_API_KEY,
+  // The SDK defaults to v1, but Google documents embeddings for v1beta only
+  apiVersion: "v1beta",
+});

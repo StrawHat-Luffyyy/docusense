@@ -42,7 +42,7 @@ describe("embeddingService.createEmbeddings", () => {
     await embeddingService.createEmbeddings(["Hello"], "RETRIEVAL_QUERY");
 
     expect(String(mockFetch.mock.calls[0][0])).toContain(
-      `models/${aiConfig.embeddingModel}:batchEmbedContents`,
+      `/v1beta/models/${aiConfig.embeddingModel}:batchEmbedContents`,
     );
     expect(sentRequests(0)).toEqual([
       expect.objectContaining({

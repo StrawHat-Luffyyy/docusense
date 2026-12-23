@@ -14,6 +14,8 @@ const pinecone = new Pinecone({
 const index = pinecone.Index(env.PINECONE_INDEX);
 
 const CONTENT_PREVIEW_LENGTH = 200;
+/** Chunks given to the model per question */
+export const RETRIEVAL_TOP_K = 3;
 
 /**
  * Source [n] in the prompt must be citations[n - 1] in the response, so both
@@ -32,7 +34,7 @@ export const chatService = {
   async retrieveContext(
     tenantId: string,
     query: string,
-    topK: number = 3,
+    topK: number = RETRIEVAL_TOP_K,
     documentIds?: string[],
   ): Promise<RetrievedChunk[]> {
     const [queryVector] = await embeddingService.createEmbeddings(

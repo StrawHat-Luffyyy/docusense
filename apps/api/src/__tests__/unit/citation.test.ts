@@ -143,8 +143,8 @@ describe("citation.test.ts - Citation Generation", () => {
     ];
 
     const citations = chatService.formatCitations(chunks);
-    const prompt =
-      chatService.buildPrompt(chunks, "Why?").contents[0].parts[0].text;
+    const prompt = chatService.buildPrompt(chunks, "Why?").contents[0].parts[0]
+      .text;
     const numbers = [
       ...prompt.matchAll(/number="(\d+)">\nFile: .*\n(.*)\n/g),
     ].map(([, number, content]) => [Number(number), content]);

@@ -202,7 +202,6 @@ describe("POST /api/chat", () => {
     generate.mockRejectedValue(new Error("failed"));
     await ask({ message: "my-private-question" });
 
-
     expect(logged.lines.join("")).toContain("Chat failed");
     expect(logged.lines.join("")).not.toContain("my-private-question");
   });

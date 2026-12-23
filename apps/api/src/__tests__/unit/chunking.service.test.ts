@@ -47,7 +47,12 @@ describe("chunkingService.splitPages", () => {
   });
 
   it("skips empty pages without shifting later page numbers", async () => {
-    const chunks = await chunkingService.splitPages(["one", "", " \n ", "four"]);
+    const chunks = await chunkingService.splitPages([
+      "one",
+      "",
+      " \n ",
+      "four",
+    ]);
 
     expect(chunks).toEqual([
       { content: "one", pageNumber: 1 },
