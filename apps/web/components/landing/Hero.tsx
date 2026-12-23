@@ -283,7 +283,7 @@ export function Hero() {
                     </button>
                   </div>
                   <div className="p-4 overflow-y-auto">
-                    <div className="aspect-[3/4] bg-white border border-zinc-200 dark:border-zinc-800 shadow-sm rounded p-6">
+                    <div className="aspect-[3/4] bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded p-6">
                       <div className="w-full h-2 bg-zinc-100 dark:bg-zinc-800 rounded mb-4 w-3/4"></div>
                       <div className="w-full h-2 bg-zinc-100 dark:bg-zinc-800 rounded mb-2"></div>
                       <div className="w-full h-2 bg-zinc-100 dark:bg-zinc-800 rounded mb-2"></div>

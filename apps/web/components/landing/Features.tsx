@@ -176,7 +176,7 @@ export function Features() {
             <div
               className="absolute top-0 left-0 w-full h-full p-6 flex flex-col gap-2 transition-transform duration-500"
               style={{
-                transform: `translateY(-${Math.max(0, pipelineStep - 1) * 32}px)`,
+                transform: `translateY(-${Math.max(0, pipelineStep - 3) * 32}px)`,
               }}
             >
               <div className="h-6 flex items-center">
@@ -503,7 +503,7 @@ export function Features() {
           {/* Right: Document Viewer */}
           <div className="flex-1 min-w-0 bg-white dark:bg-zinc-900 p-5 sm:p-8 flex flex-col relative">
             <div className="flex items-center justify-between gap-4 mb-8 border-b border-zinc-100 dark:border-zinc-800 pb-4">
-              <div className="min-w-0 truncate text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+              <div className="min-w-0 truncate text-base sm:text-lg font-semibold text-zinc-900 dark:text-zinc-100">
                 {sources[activeSource].doc}
               </div>
               <div className="shrink-0 text-xs font-mono text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
