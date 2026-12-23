@@ -13,7 +13,8 @@ import {
 type State = FakeSession | null | undefined;
 
 /** The control server of the API's test harness. It signs the tokens. */
-const TOKEN_URL = "http://127.0.0.1:4110/token";
+const TOKEN_URL =
+  process.env.NEXT_PUBLIC_E2E_TOKEN_URL ?? "http://127.0.0.1:4110/token";
 const LOAD_MS = 200;
 
 let state: State;
