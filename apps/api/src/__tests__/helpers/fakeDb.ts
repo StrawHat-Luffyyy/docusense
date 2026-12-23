@@ -13,6 +13,8 @@ const UNIQUE: Record<string, string[][]> = {
   document: [["id"], ["sharingToken"]],
   documentChunk: [["id"]],
   tenantUsage: [["id"], ["tenantId"]],
+  conversation: [["id"]],
+  message: [["id"]],
 };
 
 const DEFAULTS: Record<string, Row> = {
@@ -24,6 +26,8 @@ const DEFAULTS: Record<string, Row> = {
     processingError: null,
   },
   tenantUsage: { queryCount: 0, documentCount: 0 },
+  conversation: { documentIds: [] },
+  message: { citations: null },
 };
 
 const prismaError = (code: string) =>
@@ -37,7 +41,7 @@ export function createFakeDb() {
     Object.entries(where).every(([key, want]) => {
       if (want === undefined) return true;
       if (key === "userId_organizationId") return matches(row, want);
-      if (key === "organization" || key === "document") {
+      if (["organization", "document", "conversation"].includes(key)) {
         const parent = tables[key].find((r) => r.id === row[`${key}Id`]);
         return !!parent && matches(parent, want);
       }
@@ -81,8 +85,13 @@ export function createFakeDb() {
       if (name === "organization") {
         remove("document", { organizationId: id });
         remove("organizationMember", { organizationId: id });
+        remove("conversation", { organizationId: id });
       }
-      if (name === "user") remove("organizationMember", { userId: id });
+      if (name === "user") {
+        remove("organizationMember", { userId: id });
+        remove("conversation", { userId: id });
+      }
+      if (name === "conversation") remove("message", { conversationId: id });
       if (name === "document") remove("documentChunk", { documentId: id });
     }
     return { count: gone.length };
@@ -102,6 +111,14 @@ export function createFakeDb() {
             );
     }
     return out;
+  };
+
+  /** Only `{ field: "asc" | "desc" }`. Rows without the field keep their order. */
+  const sorted = (rows: Row[], orderBy: Row = {}) => {
+    const [[field, direction] = []] = Object.entries(orderBy);
+    if (!field) return rows;
+    const sign = direction === "desc" ? -1 : 1;
+    return [...rows].sort((a, b) => sign * (a[field] - b[field] || 0));
   };
 
   const model = (name: string) => {
@@ -124,10 +141,22 @@ export function createFakeDb() {
           tables[name].find((r) => matches(r, where)),
           select,
         ),
-      findMany: async ({ where, select }: Row = {}) =>
-        tables[name]
-          .filter((r) => matches(r, where))
+      findFirst: async ({ where, select }: Row = {}) =>
+        pick(
+          tables[name].find((r) => matches(r, where)),
+          select,
+        ),
+      findMany: async ({ where, select, orderBy, take }: Row = {}) =>
+        sorted(
+          tables[name].filter((r) => matches(r, where)),
+          orderBy,
+        )
+          .slice(0, take)
           .map((r) => pick(r, select)),
+      createMany: async ({ data }: Row) => {
+        for (const row of data) await create({ data: row });
+        return { count: data.length };
+      },
       count: async ({ where }: Row = {}) =>
         tables[name].filter((r) => matches(r, where)).length,
       updateMany: async ({ where, data }: Row) => {
