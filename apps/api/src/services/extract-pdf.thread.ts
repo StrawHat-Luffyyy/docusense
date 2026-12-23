@@ -72,6 +72,8 @@ async function readPdf(
   };
 }
 
+// Never turn `file` into a Buffer: this pdf.js reads `file.buffer` from its start,
+// and small Buffers share that memory with other files.
 const { file, maxPages, maxCharacters } = workerData as {
   file: Uint8Array;
   maxPages: number;
