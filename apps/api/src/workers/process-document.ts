@@ -1,25 +1,31 @@
-import { UnrecoverableError, type Job } from "bullmq";
+import type { Job } from "bullmq";
 import { db } from "../config/database.js";
 import type { IngestionJob } from "../queues/ingestion.queue.js";
 import { chunkingService } from "../services/chunking.service.js";
 import { embeddingService } from "../services/embedding.service.js";
-import { extractPdfPages } from "../services/pdf.service.js";
+import { DocumentError, extractText } from "../services/extract.service.js";
+import {
+  FILE_MISSING_MESSAGE,
+  FILE_TYPES,
+  MAX_FILE_BYTES,
+} from "../services/extract.types.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { s3Service } from "../services/s3.service.js";
 import { logger } from "../utils/logger.js";
 
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Roughly 1,300 full pages of text */
 export const MAX_CHUNKS = 5_000;
+/**
+ * More than MAX_CHUNKS can hold. Checked first, because splitting blocks the
+ * process: this much text takes about 6 seconds, 50 MB would take a minute.
+ */
+export const MAX_CHARACTERS = 6_000_000;
 
 const TEMPORARY_FAILURE =
   "Processing failed because of a temporary problem. Please try again.";
 
-/**
- * A problem with the file itself. It is not retried, and its message is shown
- * to the user.
- */
-class DocumentError extends UnrecoverableError {}
+const TOO_MUCH_TEXT =
+  "This document has too much text. Split it into smaller files and upload them separately.";
 
 /**
  * Chunk ids are derived from the document, so every attempt writes the same
@@ -27,39 +33,18 @@ class DocumentError extends UnrecoverableError {}
  */
 const chunkId = (documentId: string, index: number) => `${documentId}_${index}`;
 
-async function downloadPdf(storageKey: string): Promise<Buffer> {
+async function download(storageKey: string): Promise<Buffer> {
   const tooLarge = "This file is larger than the 50 MB limit.";
 
   // The size in the database is only what the browser claimed
   const size = await s3Service.getObjectSize(storageKey);
-  if (size === null) {
-    throw new DocumentError(
-      "The uploaded file could not be found. Please upload it again.",
-    );
-  }
+  if (size === null) throw new DocumentError(FILE_MISSING_MESSAGE);
   if (size > MAX_FILE_BYTES) throw new DocumentError(tooLarge);
 
   const file = await s3Service.getObjectBuffer(storageKey);
   // The upload link stays valid for a while, so the file may have changed
   if (file.length > MAX_FILE_BYTES) throw new DocumentError(tooLarge);
-  // PDF readers accept the header anywhere in the first 1024 bytes
-  if (!file.subarray(0, 1024).includes("%PDF-")) {
-    throw new DocumentError("This file is not a valid PDF.");
-  }
   return file;
-}
-
-async function readPages(file: Buffer): Promise<string[]> {
-  try {
-    return await extractPdfPages(file);
-  } catch (error) {
-    logger.warn({ err: error }, "PDF could not be parsed");
-    throw new DocumentError(
-      (error as Error)?.name === "PasswordException"
-        ? "This PDF is password protected. Remove the password and upload it again."
-        : "This PDF could not be read. The file may be damaged.",
-    );
-  }
 }
 
 /** Sets FAILED unless the document was deleted or finished in the meantime. */
@@ -78,7 +63,7 @@ export async function markFailed(
 }
 
 /**
- * Turns an uploaded PDF into searchable chunks. Safe to run again after a
+ * Turns an uploaded file into searchable chunks. Safe to run again after a
  * failure at any point.
  *
  * Deleting: the delete route sets the status to DELETED before it removes
@@ -88,13 +73,12 @@ export async function markFailed(
 export async function processDocument(job: Job<IngestionJob>): Promise<void> {
   const { documentId, tenantId, storageKey } = job.data;
 
-  const getStatus = async () => {
-    const document = await db.document.findFirst({
+  const findDocument = () =>
+    db.document.findFirst({
       where: { id: documentId, organizationId: tenantId },
-      select: { status: true },
+      select: { status: true, mimeType: true },
     });
-    return document?.status ?? "DELETED";
-  };
+  const getStatus = async () => (await findDocument())?.status ?? "DELETED";
 
   const cleanUpDeleted = async () => {
     const ids = Array.from({ length: MAX_CHUNKS }, (_, i) =>
@@ -104,10 +88,13 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
     logger.info({ documentId }, "Document was deleted, processing stopped");
   };
 
-  const status = await getStatus();
-  if (status === "DELETED") return cleanUpDeleted();
-  if (status !== "PROCESSING") {
-    logger.info({ documentId, status }, "Nothing to process, job skipped");
+  const document = await findDocument();
+  if (!document || document.status === "DELETED") return cleanUpDeleted();
+  if (document.status !== "PROCESSING") {
+    logger.info(
+      { documentId, status: document.status },
+      "Nothing to process, job skipped",
+    );
     return;
   }
 
@@ -124,24 +111,32 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
     );
     await db.documentChunk.deleteMany({ where: { documentId } });
 
-    const pages = await readPages(await downloadPdf(storageKey));
-    const chunks = (await chunkingService.splitPages(pages)).map(
-      (chunk, index) => ({
-        id: chunkId(documentId, index),
-        documentId,
-        chunkIndex: index,
-        ...chunk,
-      }),
+    const { pages, hasPageNumbers } = await extractText(
+      await download(storageKey),
+      document.mimeType,
     );
+    const characters = pages.reduce((sum, page) => sum + page.length, 0);
+    if (characters > MAX_CHARACTERS) {
+      throw new DocumentError(TOO_MUCH_TEXT);
+    }
+
+    const chunks = (
+      await chunkingService.splitPages(pages, { hasPageNumbers })
+    ).map((chunk, index) => ({
+      id: chunkId(documentId, index),
+      documentId,
+      chunkIndex: index,
+      ...chunk,
+    }));
     if (chunks.length === 0) {
       throw new DocumentError(
-        "No readable text was found. Scanned PDFs without a text layer are not supported.",
+        document.mimeType === FILE_TYPES.pdf
+          ? "No readable text was found. Scanned PDFs without a text layer are not supported."
+          : "No readable text was found in this file.",
       );
     }
     if (chunks.length > MAX_CHUNKS) {
-      throw new DocumentError(
-        "This document has too much text. Split it into smaller files and upload them separately.",
-      );
+      throw new DocumentError(TOO_MUCH_TEXT);
     }
 
     const embeddings = await embeddingService.createEmbeddings(
@@ -167,7 +162,7 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
       data: {
         status: "INDEXED",
         processingError: null,
-        pageCount: pages.length,
+        pageCount: hasPageNumbers ? pages.length : null,
         wordCount: pages.join(" ").split(/\s+/).filter(Boolean).length,
         chunkCount: chunks.length,
         indexedAt: new Date(),

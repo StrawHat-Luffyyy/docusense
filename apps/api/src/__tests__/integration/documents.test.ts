@@ -133,7 +133,11 @@ describe("access to document routes", () => {
   );
 
   it("lists only the caller's documents, with the processing error", async () => {
-    seedDocument({ status: "FAILED", processingError: "No text found" });
+    seedDocument({
+      status: "FAILED",
+      processingError: "No text found",
+      shareIncludesFile: true,
+    });
     seedDocument({ id: randomUUID(), organizationId: OTHER_TENANT });
     seedDocument({ id: randomUUID(), status: "DELETED" });
     const res = await request(app).get("/api/documents");
@@ -141,6 +145,7 @@ describe("access to document routes", () => {
     expect(res.body.documents[0]).toMatchObject({
       id: DOC,
       processingError: "No text found",
+      shareIncludesFile: true,
     });
   });
 
@@ -177,6 +182,7 @@ describe("invalid input", () => {
     { contentType: "application/pdf", sizeBytes: 10 },
     { filename: { a: 1 }, contentType: "application/pdf", sizeBytes: 10 },
     { filename: "a.exe", contentType: "text/html", sizeBytes: 10 },
+    { filename: "a.doc", contentType: "application/msword", sizeBytes: 10 },
     { filename: "a.pdf", contentType: "application/pdf", sizeBytes: "10" },
     { filename: "a.pdf", contentType: "application/pdf", sizeBytes: 1.5 },
     { filename: "a.pdf", contentType: "application/pdf", sizeBytes: -1 },
@@ -247,6 +253,18 @@ describe("upload and process", () => {
       .send(body);
     expect(failed.status).toBe(500);
     expect(JSON.stringify(failed.body)).not.toContain("AKIASECRET");
+  });
+
+  it.each([
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "text/plain",
+  ])("accepts %s and stores the type", async (contentType) => {
+    const res = await request(app)
+      .post("/api/documents/upload/init")
+      .send({ filename: "file", contentType, sizeBytes: 10 });
+    expect(res.status).toBe(200);
+    expect(fake.rows("document")[0].mimeType).toBe(contentType);
   });
 
   it("queues a failed document again and clears its error", async () => {
@@ -390,6 +408,88 @@ describe("delete", () => {
   });
 });
 
+describe("abandoned uploads", () => {
+  const HOUR = 60 * 60 * 1000;
+  const list = async () =>
+    (await request(app).get("/api/documents")).body.documents.map(
+      (doc: any) => doc.id,
+    );
+  const seedAged = (hours: number, over: Record<string, unknown> = {}) =>
+    seedDocument({ createdAt: new Date(Date.now() - hours * HOUR), ...over });
+
+  beforeEach(() => {
+    mocks.s3.deleteObject.mockResolvedValue(undefined);
+    fake.seed("tenantUsage", { tenantId: TENANT, documentCount: 2 });
+  });
+
+  it("removes row, file and count after 24 hours", async () => {
+    seedAged(25);
+    const { storageKey } = storedDocument();
+    expect(await list()).toEqual([]);
+    expect(fake.rows("document")).toHaveLength(0);
+    expect(mocks.s3.deleteObject).toHaveBeenCalledExactlyOnceWith(storageKey);
+    expect(usage().documentCount).toBe(1);
+  });
+
+  it.each([
+    ["younger", 23, {}],
+    ["failed", 99, { status: "FAILED" }],
+    ["processing", 99, { status: "PROCESSING" }],
+    ["indexed", 99, { status: "INDEXED" }],
+    ["another tenant's", 99, { organizationId: OTHER_TENANT }],
+  ])("keeps a document that is %s", async (_name, hours, over) => {
+    seedAged(hours, over);
+    await list();
+    expect(storedDocument()).toBeDefined();
+    expect(mocks.s3.deleteObject).not.toHaveBeenCalled();
+    expect(usage().documentCount).toBe(2);
+  });
+
+  it("keeps everything when processing starts just before", async () => {
+    seedAged(25);
+    // The clean-up has found the document when /process takes it
+    const transaction = vi
+      .spyOn(fake.db, "$transaction")
+      .mockImplementationOnce(async (work: any) => {
+        storedDocument().status = "PROCESSING";
+        return work(fake.db);
+      });
+    expect(await list()).toEqual([DOC]);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.s3.deleteObject).not.toHaveBeenCalled();
+    expect(usage().documentCount).toBe(2);
+    transaction.mockRestore();
+  });
+
+  it("does not start processing when the clean-up was first", async () => {
+    seedAged(25);
+    mocks.s3.getObjectSize.mockImplementation(async () => {
+      await list(); // removes it after /process has read the row
+      return 1000;
+    });
+    const res = await request(app).post(`/api/documents/${DOC}/process`);
+    expect(res.status).toBe(409);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(usage().documentCount).toBe(1);
+  });
+
+  it("counts a document once when two lists load together", async () => {
+    seedAged(25);
+    await Promise.all([list(), list()]);
+    expect(usage().documentCount).toBe(1);
+  });
+
+  it("still lists documents when storage or the clean-up fails", async () => {
+    seedAged(25);
+    mocks.s3.deleteObject.mockRejectedValue(new Error("AccessDenied"));
+    expect(await list()).toEqual([]);
+
+    seedAged(25);
+    vi.spyOn(fake.db, "$transaction").mockRejectedValueOnce(new Error("down"));
+    expect(await list()).toEqual([DOC]);
+  });
+});
+
 describe("public links", () => {
   it("works while shared, without a session, and stops when revoked", async () => {
     seedDocument({ status: "INDEXED" });
@@ -420,7 +520,8 @@ describe("rate limits", () => {
         contentType: "application/pdf",
         sizeBytes: 10,
       });
-    for (let i = 0; i < 10; i++) expect((await init()).status).toBe(200);
+    // Three full batches of the web app fit into one minute
+    for (let i = 0; i < 30; i++) expect((await init()).status).toBe(200);
     const blocked = await init();
     expect(blocked.status).toBe(429);
     expect(blocked.body.code).toBe("RATE_LIMITED");
@@ -436,7 +537,7 @@ describe("rate limits", () => {
     };
     const id = randomUUID();
     expect(
-      await statuses(21, () =>
+      await statuses(41, () =>
         request(app).post(`/api/documents/${id}/process`),
       ),
     ).toBe(429);

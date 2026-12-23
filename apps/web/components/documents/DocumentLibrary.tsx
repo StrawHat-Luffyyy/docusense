@@ -50,8 +50,8 @@ export function DocumentLibrary({
           type="button"
           onClick={onUploadClick}
           className="flex items-center justify-center w-7 h-7 rounded-lg border border-white/10 text-zinc-300 hover:bg-white/5 transition-colors"
-          aria-label="Add a document"
-          title="Add a document"
+          aria-label="Add documents"
+          title="Add documents"
         >
           <Plus className="w-4 h-4" />
         </button>

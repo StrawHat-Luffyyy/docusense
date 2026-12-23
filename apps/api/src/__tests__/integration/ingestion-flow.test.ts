@@ -4,6 +4,8 @@ import { readFileSync } from "fs";
 import path from "path";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { IngestionJob } from "../../queues/ingestion.queue.js";
+import { FILE_TYPES } from "../../services/extract.types.js";
+import { makeDocx } from "../helpers/docx.js";
 
 /**
  * Runs the real processDocument, including PDF parsing and chunking. The
@@ -18,14 +20,15 @@ interface ChunkRow {
   documentId: string;
   content: string;
   chunkIndex: number;
-  pageNumber: number;
+  pageNumber: number | null;
 }
 interface DocumentRow {
   id: string;
   organizationId: string;
+  mimeType: string;
   status: string;
   processingError?: string | null;
-  pageCount?: number;
+  pageCount?: number | null;
   chunkCount?: number;
   wordCount?: number;
 }
@@ -92,7 +95,7 @@ vi.mock("../../services/pinecone.service.js", () => ({
   },
 }));
 
-const { processDocument, MAX_CHUNKS } =
+const { processDocument, MAX_CHUNKS, MAX_CHARACTERS } =
   await import("../../workers/process-document.js");
 const { chunkingService } = await import("../../services/chunking.service.js");
 
@@ -142,6 +145,7 @@ describe("processDocument", () => {
     state.document = {
       id: DOCUMENT_ID,
       organizationId: TENANT_ID,
+      mimeType: FILE_TYPES.pdf,
       status: "PROCESSING",
     };
     state.chunks = [];
@@ -181,6 +185,33 @@ describe("processDocument", () => {
       TENANT_ID,
       DOCUMENT_ID,
     ]);
+  });
+
+  it.each([
+    ["DOCX", FILE_TYPES.docx, makeDocx(["First point.", "Second point."])],
+    ["TXT", FILE_TYPES.txt, Buffer.from("First point.\n\nSecond point.")],
+  ])("indexes a %s without inventing pages", async (_name, mimeType, file) => {
+    state.document.mimeType = mimeType;
+    storeFile(file);
+
+    await processDocument(job());
+
+    expect(document()).toMatchObject({
+      status: "INDEXED",
+      pageCount: null,
+      wordCount: 4,
+      chunkCount: 1,
+    });
+    expect(chunks()).toEqual([
+      {
+        id: `${DOCUMENT_ID}_0`,
+        documentId: DOCUMENT_ID,
+        chunkIndex: 0,
+        content: "First point.\n\nSecond point.",
+        pageNumber: null,
+      },
+    ]);
+    expect(mocks.upsertChunks.mock.calls[0][2]).toEqual(chunks());
   });
 
   it("recovers on a retry after failing half way through", async () => {
@@ -247,6 +278,41 @@ describe("processDocument", () => {
       );
       expect(document().processingError).toContain("50 MB");
       expect(mocks.getObjectBuffer).not.toHaveBeenCalled();
+    });
+
+    it("reads a file as the stored type says, whatever it contains", async () => {
+      state.document.mimeType = FILE_TYPES.docx; // but the file is a PDF
+
+      await expect(processDocument(job(0))).rejects.toBeInstanceOf(
+        UnrecoverableError,
+      );
+      expect(document().status).toBe("FAILED");
+      expect(document().processingError).toContain("not a valid Word document");
+    });
+
+    it("explains a text file with nothing in it", async () => {
+      state.document.mimeType = FILE_TYPES.txt;
+      storeFile(Buffer.from(" \n\t\n"));
+
+      await expect(processDocument(job(0))).rejects.toBeInstanceOf(
+        UnrecoverableError,
+      );
+      expect(document().processingError).toBe(
+        "No readable text was found in this file.",
+      );
+    });
+
+    it("refuses far too much text without splitting it first", async () => {
+      state.document.mimeType = FILE_TYPES.txt;
+      storeFile(Buffer.alloc(MAX_CHARACTERS + 1, "a"));
+      const split = vi.spyOn(chunkingService, "splitPages");
+
+      await expect(processDocument(job(0))).rejects.toBeInstanceOf(
+        UnrecoverableError,
+      );
+      expect(document().processingError).toContain("too much text");
+      expect(split).not.toHaveBeenCalled();
+      split.mockRestore();
     });
 
     it("explains a missing file", async () => {

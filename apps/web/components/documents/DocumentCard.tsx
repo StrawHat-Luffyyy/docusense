@@ -5,9 +5,12 @@ import {
   HardDrive,
   Layers,
   Loader2,
+  RotateCw,
   Trash2,
 } from "lucide-react";
-import { STATUS_STYLES } from "@/lib/documentStatus";
+import { fileTypeLabel } from "@/components/documents/fileTypes";
+import { useDocumentViewer } from "@/components/viewer/DocumentViewer";
+import { getFailureReason, STATUS_STYLES } from "@/lib/documentStatus";
 import { formatBytes, getRelativeTime } from "@/lib/format";
 import type { DocumentItem } from "@/lib/types";
 
@@ -15,18 +18,26 @@ export interface DocumentActions {
   /** Only admins may share and delete. */
   canManage: boolean;
   deletingIds: string[];
+  retryingIds: string[];
   onShare: (doc: DocumentItem) => void;
   onDelete: (doc: DocumentItem) => void;
+  onRetry: (doc: DocumentItem) => void;
 }
 
 export function DocumentCard({
   doc,
   canManage,
   deletingIds,
+  retryingIds,
   onShare,
   onDelete,
+  onRetry,
 }: { doc: DocumentItem } & DocumentActions) {
   const isDeleting = deletingIds.includes(doc.id);
+  const isRetrying = retryingIds.includes(doc.id);
+  const failureReason = getFailureReason(doc);
+  const typeLabel = fileTypeLabel(doc.mimeType);
+  const viewer = useDocumentViewer();
 
   return (
     <li className="group rounded-xl border border-white/5 bg-zinc-900/40 hover:bg-zinc-800/80 hover:border-indigo-500/30 transition-all p-3">
@@ -34,10 +45,24 @@ export function DocumentCard({
         className="text-sm font-medium truncate mb-1.5 text-zinc-200"
         title={doc.filename}
       >
-        {doc.filename}
+        {doc.status === "PENDING" ? (
+          doc.filename // there is no file to open yet
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              viewer.open({ documentId: doc.id, filename: doc.filename })
+            }
+            aria-label={`Open ${doc.filename}`}
+            className="max-w-full truncate align-bottom hover:text-indigo-300 transition-colors"
+          >
+            {doc.filename}
+          </button>
+        )}
       </p>
 
-      <div className="flex items-center gap-2 mb-3 text-[10px] text-zinc-500 font-medium">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3 text-[10px] text-zinc-500 font-medium">
+        {typeLabel && <span>{typeLabel}</span>}
         {!!doc.sizeBytes && (
           <span className="flex items-center gap-0.5">
             <HardDrive className="w-2.5 h-2.5" />
@@ -62,10 +87,26 @@ export function DocumentCard({
         </span>
       </div>
 
-      {doc.status === "FAILED" && (
-        <p className="mb-3 text-xs text-red-400 break-words">
-          {doc.processingError || "This document could not be processed."}
-        </p>
+      {failureReason && (
+        <div className="mb-3 text-xs">
+          <p
+            className={`break-words ${doc.status === "FAILED" ? "text-red-400" : "text-zinc-400"}`}
+          >
+            {failureReason}
+          </p>
+          <button
+            type="button"
+            onClick={() => onRetry(doc)}
+            disabled={isRetrying}
+            aria-label={`Retry ${doc.filename}`}
+            className="mt-1.5 inline-flex items-center gap-1 font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-60"
+          >
+            <RotateCw
+              className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`}
+            />
+            {isRetrying ? "Retrying..." : "Retry"}
+          </button>
+        </div>
       )}
 
       <div className="flex items-center justify-between">

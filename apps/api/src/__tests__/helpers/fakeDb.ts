@@ -50,6 +50,7 @@ export function createFakeDb() {
       if ("in" in want) return want.in.includes(value);
       if ("not" in want) return value !== want.not;
       if ("gt" in want) return value > want.gt;
+      if ("lt" in want) return value < want.lt;
       throw new Error(`fakeDb: unsupported filter on ${key}`);
     });
 

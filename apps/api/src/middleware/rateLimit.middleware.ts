@@ -154,8 +154,9 @@ export function rateLimit(options: RateLimitOptions) {
 /** Requests per minute, per tenant unless noted. */
 export const rateLimiters = {
   chat: rateLimit({ windowSec: 60, maxRequests: 30, prefix: "rl:chat" }),
-  upload: rateLimit({ windowSec: 60, maxRequests: 10, prefix: "rl:upload" }),
-  process: rateLimit({ windowSec: 60, maxRequests: 20, prefix: "rl:process" }),
+  /** The web app uploads up to 10 files at once: room for three such batches */
+  upload: rateLimit({ windowSec: 60, maxRequests: 30, prefix: "rl:upload" }),
+  process: rateLimit({ windowSec: 60, maxRequests: 40, prefix: "rl:process" }),
   /** Sharing and deleting documents */
   mutation: rateLimit({
     windowSec: 60,
