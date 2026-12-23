@@ -98,24 +98,23 @@ export function ScopePicker({
       </Popover.Root>
 
       {missing > 0 && (
-        <span
-          role="status"
-          className="inline-flex flex-wrap items-center gap-1.5"
-        >
-          <AlertCircle className="w-3.5 h-3.5 shrink-0 text-red-400" />
-          {isNoneLeft
-            ? "The chosen documents can't be searched. They may have been deleted."
-            : `${missing} chosen document${missing === 1 ? "" : "s"} can't be searched and may have been deleted.`}
-          {isNoneLeft && (
-            <button
-              type="button"
-              onClick={() => onChange([])}
-              className="font-medium text-indigo-400 hover:text-indigo-300"
-            >
-              Search all documents
-            </button>
-          )}
-        </span>
+        <p role="status" className="flex items-start gap-1.5">
+          <AlertCircle className="mt-px w-3.5 h-3.5 shrink-0 text-red-400" />
+          <span>
+            {isNoneLeft
+              ? "The chosen documents can't be searched. They may have been deleted. "
+              : `${missing} chosen document${missing === 1 ? "" : "s"} can't be searched and may have been deleted.`}
+            {isNoneLeft && (
+              <button
+                type="button"
+                onClick={() => onChange([])}
+                className="font-medium text-indigo-400 hover:text-indigo-300"
+              >
+                Search all documents
+              </button>
+            )}
+          </span>
+        </p>
       )}
     </div>
   );
