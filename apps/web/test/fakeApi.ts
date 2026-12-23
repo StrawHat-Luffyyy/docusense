@@ -1,6 +1,10 @@
 import { AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { apiClient } from "@/lib/api/client";
-import type { AnalyticsData, DocumentItem } from "@/lib/types";
+import type {
+  AnalyticsData,
+  DocumentItem,
+  SavedConversation,
+} from "@/lib/types";
 
 type Reply = { status?: number; data?: unknown };
 type Handler = (config: InternalAxiosRequestConfig) => Reply | Promise<Reply>;
@@ -38,6 +42,38 @@ export function makeDocument(patch: Partial<DocumentItem> = {}): DocumentItem {
     indexedAt: now,
     createdAt: now,
     updatedAt: now,
+    ...patch,
+  };
+}
+
+/** A saved chat with one question and one answer. */
+export function makeConversation(
+  id: string,
+  patch: Partial<SavedConversation> = {},
+): SavedConversation {
+  const now = new Date().toISOString();
+  return {
+    id,
+    title: `Title of ${id}`,
+    documentIds: [],
+    createdAt: now,
+    updatedAt: now,
+    messages: [
+      {
+        id: `${id}-q`,
+        role: "USER",
+        content: `Question in ${id}`,
+        citations: null,
+        createdAt: now,
+      },
+      {
+        id: `${id}-a`,
+        role: "ASSISTANT",
+        content: `Answer in ${id}`,
+        citations: [],
+        createdAt: now,
+      },
+    ],
     ...patch,
   };
 }

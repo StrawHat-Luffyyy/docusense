@@ -2,12 +2,25 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useChatStream } from "@/hooks/useChatStream";
 import { NETWORK_ERROR_MESSAGE } from "@/lib/api/errors";
+import type { SavedConversation } from "@/lib/types";
 
 const fetchMock = vi.fn();
+const SCOPE = ["d1"];
 let controller: ReadableStreamDefaultController<Uint8Array>;
 
 const push = (data: string) =>
   controller.enqueue(new TextEncoder().encode(`data: ${data}\n\n`));
+
+const sentBody = (call: number) =>
+  JSON.parse(fetchMock.mock.calls[call][1].body);
+
+/** Completes the open answer. */
+const finish = (conversationId: string) =>
+  act(async () => {
+    push(JSON.stringify({ conversationId }));
+    push('{"text":"Because"}');
+    push("[DONE]");
+  });
 
 /** A response whose body the test feeds by hand, and that obeys the signal. */
 function openResponse(_url: string, { signal }: RequestInit) {
@@ -36,9 +49,7 @@ afterEach(() => vi.unstubAllGlobals());
 test("streams an answer to the end", async () => {
   const onAnswerStarted = vi.fn();
   const { result, answer } = await ask(onAnswerStarted);
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-    message: "Why?",
-  });
+  expect(sentBody(0)).toEqual({ message: "Why?", documentIds: [] });
   expect(result.current.isStreaming).toBe(true);
   expect(onAnswerStarted).toHaveBeenCalledOnce();
 
@@ -55,6 +66,59 @@ test("streams an answer to the end", async () => {
     citations: [{ chunkId: "c1" }],
   });
   expect(result.current.isStreaming).toBe(false);
+});
+
+describe("conversations", () => {
+  test("a follow-up is sent with the id from the first answer", async () => {
+    const onConversationId = vi.fn();
+    const onAnswerEnded = vi.fn();
+    const { result } = renderHook(() =>
+      useChatStream({
+        onConversationId,
+        onAnswerEnded,
+        documentIds: SCOPE,
+      }),
+    );
+    await act(async () => result.current.send("Why?"));
+    await finish("c1");
+    expect(onConversationId).toHaveBeenCalledExactlyOnceWith("c1");
+    expect(onAnswerEnded).toHaveBeenCalledExactlyOnceWith("done");
+
+    await act(async () => result.current.send("And then?"));
+    expect(sentBody(1)).toEqual({
+      message: "And then?",
+      conversationId: "c1",
+      documentIds: ["d1"],
+    });
+  });
+
+  test("a saved chat starts with its messages and continues", async () => {
+    const at = new Date().toISOString();
+    const conversation: SavedConversation = {
+      id: "c9",
+      title: "Old",
+      documentIds: [],
+      createdAt: at,
+      updatedAt: at,
+      messages: [
+        { id: "m1", role: "USER", content: "Q", citations: null, createdAt: at },
+        {
+          id: "m2",
+          role: "ASSISTANT",
+          content: "A",
+          citations: [],
+          createdAt: at,
+        },
+      ],
+    };
+    const { result } = renderHook(() => useChatStream({ conversation }));
+    expect(result.current.messages).toMatchObject([
+      { role: "user", content: "Q", status: "done" },
+      { role: "assistant", content: "A", status: "done" },
+    ]);
+    await act(async () => result.current.send("More?"));
+    expect(sentBody(0).conversationId).toBe("c9");
+  });
 });
 
 describe("failures", () => {
@@ -76,12 +140,47 @@ describe("failures", () => {
       push('{"text":"Whole"}');
       push("[DONE]");
     });
-    expect(result.current.messages).toHaveLength(2);
+    // The server saved the first half, so both answers stay
+    expect(result.current.messages.map((m) => m.content)).toEqual([
+      "Why?",
+      "Half",
+      "Why?",
+      "Whole",
+    ]);
     expect(answer()).toMatchObject({ content: "Whole", status: "done" });
     expect(answer().error).toBeUndefined();
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
-      message: "Why?",
+    expect(sentBody(1).message).toBe("Why?");
+  });
+
+  test("retrying an answer without text replaces it", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Busy", code: "AI_OVERLOADED" }, { status: 503 }),
+    );
+    const { result, answer } = await ask();
+    expect(answer().status).toBe("error");
+    await act(async () => result.current.retry());
+    await act(async () => {
+      push('{"text":"Whole"}');
+      push("[DONE]");
     });
+    expect(result.current.messages).toHaveLength(2);
+    expect(answer()).toMatchObject({ content: "Whole", status: "done" });
+  });
+
+  test("a chat that is gone on the server continues in a new one", async () => {
+    const { result, answer } = await ask();
+    await finish("c1");
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 }),
+    );
+    await act(async () => result.current.send("More?"));
+    expect(answer().error).toEqual({
+      message: expect.stringContaining("no longer saved"),
+      canRetry: true,
+    });
+
+    await act(async () => result.current.retry());
+    expect(sentBody(2)).toEqual({ message: "More?", documentIds: [] });
   });
 
   test("a stream that ends without [DONE] is interrupted", async () => {

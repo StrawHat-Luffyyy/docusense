@@ -41,6 +41,7 @@ describe("splitSseEvents", () => {
 
 describe("parseChatEvent", () => {
   test.each([
+    ['{"conversationId":"c1"}', { type: "conversation", id: "c1" }],
     ['{"text":"Hi"}', { type: "text", text: "Hi" }],
     ['{"citations":[]}', { type: "citations", citations: [] }],
     ['{"metadata":{"a":1}}', { type: "metadata", metadata: { a: 1 } }],

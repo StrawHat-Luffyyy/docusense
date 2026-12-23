@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import ChatInterface from "@/components/chat/ChatInterface";
+import { ChatPanel } from "@/components/chat/ChatPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DocumentLibrary } from "@/components/documents/DocumentLibrary";
 import { UploadModal } from "@/components/documents/UploadModal";
@@ -80,7 +80,7 @@ function Workspace() {
       <div
         className={`flex-1 min-w-0 min-h-0 relative md:block ${mobileTab === "chat" ? "block" : "hidden"}`}
       >
-        <ChatInterface
+        <ChatPanel
           onAnswerStarted={refresh}
           isWorkspaceEmpty={documents?.length === 0}
         />

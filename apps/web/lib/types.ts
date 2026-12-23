@@ -91,3 +91,22 @@ export interface ChatMessage {
   /** Set when status is "error". */
   error?: { message: string; canRetry: boolean };
 }
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  /** Documents the chat is limited to. Empty means the whole workspace. */
+  documentIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedConversation extends ConversationSummary {
+  messages: {
+    id: string;
+    role: "USER" | "ASSISTANT";
+    content: string;
+    citations: Citation[] | null;
+    createdAt: string;
+  }[];
+}
