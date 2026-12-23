@@ -46,6 +46,13 @@ jobs:
     name: Unit & Integration Tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +62,9 @@ jobs:
       # Runs every API test and fails below the thresholds in vitest.config.ts
       - name: API tests with coverage
         run: pnpm --filter @docusense/api test:coverage
+        env:
+          # Lets the rate limiter test run its Lua script on a real Redis
+          TEST_REDIS_URL: redis://localhost:6379
       - name: Web tests
         run: pnpm --filter web test
 
