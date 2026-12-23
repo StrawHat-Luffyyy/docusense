@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider, useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { ClerkProvider, useAuth } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
@@ -11,8 +11,9 @@ import { setClerkTokenGetter } from "@/lib/api/client";
 function ClerkTokenInitializer({ children }: { children: React.ReactNode }) {
   const { getToken } = useAuth();
 
-  useEffect(() => {
-    setClerkTokenGetter(() => getToken());
+  // A layout effect, so it is in place before any query starts in an effect
+  useLayoutEffect(() => {
+    setClerkTokenGetter(getToken);
   }, [getToken]);
 
   return <>{children}</>;
@@ -23,6 +24,8 @@ function ClerkProviderWithTheme({ children }: { children: React.ReactNode }) {
 
   return (
     <ClerkProvider
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
       appearance={{
         theme: resolvedTheme === "dark" ? dark : undefined,
         variables: {
