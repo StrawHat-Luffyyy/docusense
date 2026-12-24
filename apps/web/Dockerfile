@@ -1,7 +1,7 @@
 # Build from the repository root:
 #   docker build -f apps/web/Dockerfile --build-arg NEXT_PUBLIC_API_URL=... \
 #     --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=... .
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 RUN corepack enable
 ENV CI=true NEXT_TELEMETRY_DISABLED=1
 WORKDIR /repo
@@ -22,7 +22,7 @@ RUN test -n "$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
 RUN BUILD_STANDALONE=1 pnpm --filter web build
 
 # --- Runtime ---
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./

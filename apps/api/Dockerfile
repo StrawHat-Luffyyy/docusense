@@ -1,7 +1,7 @@
 # Build from the repository root:
 #   docker build -f apps/api/Dockerfile .                    API and worker
 #   docker build -f apps/api/Dockerfile --target migrate .   one-shot migrations
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 # Prisma's migration engine needs OpenSSL.
 RUN apk add --no-cache openssl && corepack enable
 ENV CI=true
@@ -30,7 +30,7 @@ USER node
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # --- Runtime ---
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /repo/apps/api
 COPY --from=prod-deps /repo/node_modules /repo/node_modules
