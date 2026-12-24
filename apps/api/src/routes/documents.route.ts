@@ -11,6 +11,7 @@ import {
   FILE_TYPES,
   MAX_FILE_BYTES,
 } from "../services/extract.types.js";
+import { displayName } from "../services/document-file.service.js";
 import { s3Service } from "../services/s3.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
@@ -82,6 +83,7 @@ documentsRouter.post(
       >;
       const tenantId = req.tenantId!;
       const documentId = randomUUID();
+      // Only for the storage key. People see displayName().
       const sanitizedFilename = filename
         .replace(/[^a-zA-Z0-9.-]/g, "_")
         // Storage and browsers read "." and ".." as a path, not as a name
@@ -98,7 +100,7 @@ documentsRouter.post(
         db.document.create({
           data: {
             id: documentId,
-            filename: sanitizedFilename,
+            filename: displayName(filename),
             mimeType: contentType,
             sizeBytes,
             storageKey,
@@ -152,9 +154,11 @@ documentsRouter.post(
       const finalKey = isUpload
         ? storageKey.slice(UPLOAD_PREFIX.length)
         : storageKey;
-      // Only one request can move a document out of these states
+      // Only one request can move a document out of these states. The key is
+      // part of it: when it changed, another request has moved the file.
       const startable: Prisma.DocumentWhereInput = {
         id,
+        storageKey,
         status: { in: ["PENDING", "FAILED"] },
       };
       const alreadyStarted = new AppError(
@@ -414,21 +418,29 @@ documentsRouter.delete(
         await db.document.updateMany({
           where: { id, status: "DELETED" },
           data: {
-            status:
-              document.status === "PROCESSING" ? "FAILED" : document.status,
+            // It has chunks, so it was processed since if it was PENDING before
+            status: ["PENDING", "PROCESSING"].includes(document.status)
+              ? "FAILED"
+              : document.status,
           },
         });
         throw error;
       }
 
-      // 3. Best-effort S3 cleanup, does not block DB deletion if this fails
-      try {
-        await s3Service.deleteObject(storageKey);
-      } catch (s3Error) {
-        logger.error(
-          { err: s3Error, documentId: id, storageKey },
-          "Failed to delete S3 object, continuing with DB deletion",
-        );
+      // 3. Best-effort S3 cleanup, does not block DB deletion if this fails.
+      // The upload is still there if a crash or an error stopped /process.
+      const keys = storageKey.startsWith(UPLOAD_PREFIX)
+        ? [storageKey]
+        : [storageKey, UPLOAD_PREFIX + storageKey];
+      for (const key of keys) {
+        try {
+          await s3Service.deleteObject(key);
+        } catch (s3Error) {
+          logger.error(
+            { err: s3Error, documentId: id, storageKey: key },
+            "Failed to delete S3 object, continuing with DB deletion",
+          );
+        }
       }
 
       // 4. Delete DB rows. Only the request that removed the row changes usage

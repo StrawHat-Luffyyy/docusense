@@ -23,7 +23,7 @@ vi.mock("../../queues/ingestion.queue.js", () => ({
 }));
 
 const { createApp } = await import("../../app.js");
-const { fake } = (await import("../../config/database.js")) as any;
+const { db, fake } = (await import("../../config/database.js")) as any;
 const { resetMemoryFallbackStore } =
   await import("../../middleware/rateLimit.middleware.js");
 // The real service: signing a URL is local, only the size check needs storage
@@ -301,5 +301,54 @@ describe("public links", () => {
     seedLink();
     for (let i = 0; i < 60; i++) await getShared();
     expect((await getShared()).status).toBe(429);
+  });
+});
+
+describe("names with letters of any script", () => {
+  it.each([
+    ["\u00dcbersicht 2024 (neu).pdf", "\u00dcbersicht 2024 (neu).pdf"],
+    ["U\u0308bersicht.pdf", "\u00dcbersicht.pdf"],
+    [
+      "\u0930\u093f\u092a\u094b\u0930\u094d\u091f <b>.pdf",
+      "\u0930\u093f\u092a\u094b\u0930\u094d\u091f <b>.pdf",
+    ],
+    ["../../etc\\passwd.pdf", ".._.._etc_passwd.pdf"],
+    ["a\r\nX: 1\u2028\u0000.pdf", "a__X: 1__.pdf"],
+    ["\u202Efdp.exe\uD800", "_fdp.exe_"],
+    ["..", "_"],
+    ["a\u200B\u2060\uFEFFb\u{E0041}.pdf", "a___b_.pdf"],
+    ["\u0928\u094d\u200d\u092f.pdf", "\u0928\u094d\u200d\u092f.pdf"],
+    ["\u200C\u200D \u3164", "_"],
+    // Longer once normalised, and cut in the middle of a character
+    [`${"a".repeat(252)}\u{1D15E}`, `${"a".repeat(252)}\u{1D157}_`],
+  ])("keeps what is harmless in %j", async (filename, shown) => {
+    const upload = await request(app)
+      .post("/api/documents/upload/init")
+      .send({ filename, contentType: "application/pdf", sizeBytes: 1000 });
+    expect(upload.status).toBe(200);
+    const { documentId, storageKey } = upload.body;
+    expect(storageKey).toMatch(/^[\w./-]+$/);
+    expect(storageKey.split("/")).toHaveLength(5);
+
+    await db.document.update({
+      where: { id: documentId },
+      data: {
+        status: "INDEXED",
+        isPublic: true,
+        sharingToken: TOKEN,
+        sharedAt: new Date(),
+        shareIncludesFile: true,
+      },
+    });
+    const list = await request(app).get("/api/documents");
+    expect(list.body.documents[0].filename).toBe(shown);
+    signOut();
+    expect((await getDetails()).body.document.filename).toBe(shown);
+    const { disposition } = served((await getShared()).body.url);
+    expect(disposition).toMatch(/^[\x20-\x7e]+$/);
+    const [, encoded] = disposition.split("filename*=UTF-8''");
+    expect(decodeURIComponent(encoded)).toBe(
+      shown.endsWith(".pdf") ? shown : `${shown}.pdf`,
+    );
   });
 });
