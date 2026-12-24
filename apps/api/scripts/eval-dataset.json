@@ -84,5 +84,40 @@
     "expectedChunkKeywords": ["presigned", "S3", "upload", "URL"],
     "tenantId": "YOUR_TEST_TENANT_ID",
     "notes": ""
+  },
+  {
+    "query": "Can a chunk span two pages of a PDF?",
+    "expectedDocumentName": "rag-architecture.pdf",
+    "expectedChunkKeywords": ["never spans two pages"],
+    "shouldAnswer": true,
+    "tenantId": "YOUR_TEST_TENANT_ID",
+    "notes": "docs/rag-architecture.md exported to PDF"
+  },
+  {
+    "query": "How does DocuSense know which page an answer came from?",
+    "expectedDocumentName": "rag-architecture.pdf",
+    "expectedChunkKeywords": ["page number is the position"],
+    "shouldAnswer": true,
+    "tenantId": "YOUR_TEST_TENANT_ID",
+    "notes": "docs/rag-architecture.md exported to PDF"
+  },
+  {
+    "query": "How are the documents of one organization kept separate from another?",
+    "expectedDocumentName": "rag-architecture.pdf",
+    "expectedChunkKeywords": [
+      "namespace per organization",
+      "Isolation has two layers"
+    ],
+    "shouldAnswer": true,
+    "tenantId": "YOUR_TEST_TENANT_ID",
+    "notes": "docs/rag-architecture.md exported to PDF"
+  },
+  {
+    "query": "How much does DocuSense cost?",
+    "expectedDocumentName": "rag-architecture.pdf",
+    "expectedChunkKeywords": [],
+    "shouldAnswer": false,
+    "tenantId": "YOUR_TEST_TENANT_ID",
+    "notes": "docs/rag-architecture.md exported to PDF, which does not say"
   }
 ]
