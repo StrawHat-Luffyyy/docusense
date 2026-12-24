@@ -16,7 +16,8 @@ describe.skipIf(!settings)("the life of a document", () => {
   let stack: Stack;
   beforeAll(async () => {
     stack = await startStack(settings!);
-  }, 120_000);
+    // The files share one database, so each waits for the ones before it
+  }, 600_000);
   afterAll(() => stack?.stop());
 
   const filesOf = async (tenant: string) =>
