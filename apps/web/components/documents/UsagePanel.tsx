@@ -18,7 +18,7 @@ export function UsagePanel({
   return (
     <div className="p-4 border-t border-white/5 bg-zinc-950/50">
       <div className="flex justify-between items-center mb-2">
-        <span className="text-[10px] font-semibold text-zinc-500 uppercase tracking-wider">
+        <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">
           AI Queries
         </span>
         <span className="text-xs font-bold text-zinc-300 tabular-nums">
@@ -43,7 +43,7 @@ export function UsagePanel({
             <p className="text-sm font-bold text-zinc-200 tabular-nums">
               {value}
             </p>
-            <p className="text-[10px] text-zinc-500">{label}</p>
+            <p className="text-[10px] text-zinc-400">{label}</p>
           </div>
         ))}
       </div>

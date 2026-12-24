@@ -28,7 +28,7 @@ export default function DashboardLayout({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
-        <p className="text-sm text-zinc-500">Syncing your workspace...</p>
+        <p className="text-sm text-zinc-400">Syncing your workspace...</p>
       </div>
     );
   }
@@ -42,7 +42,7 @@ export default function DashboardLayout({
         <h1 className="text-lg font-semibold">
           Couldn&apos;t open your workspace
         </h1>
-        <p className="text-sm text-zinc-500">{getErrorMessage(syncError)}</p>
+        <p className="text-sm text-zinc-400">{getErrorMessage(syncError)}</p>
         <button
           type="button"
           onClick={() => void retrySync()}
@@ -62,7 +62,7 @@ export default function DashboardLayout({
           <h1 className="text-2xl font-bold tracking-tight">
             Welcome to DocuSense
           </h1>
-          <p className="mt-2 text-zinc-500">
+          <p className="mt-2 text-zinc-500 dark:text-zinc-400">
             Please select or create an organization to continue.
           </p>
         </div>
