@@ -11,6 +11,7 @@ import {
 } from "../services/extract.types.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { s3Service } from "../services/s3.service.js";
+import { readQuotaRefusal } from "../utils/gemini-quota.js";
 import { logger } from "../utils/logger.js";
 
 /** Roughly 1,300 full pages of text */
@@ -23,6 +24,9 @@ export const MAX_CHARACTERS = 6_000_000;
 
 const TEMPORARY_FAILURE =
   "Processing failed because of a temporary problem. Please try again.";
+
+const DAILY_LIMIT =
+  "The AI service has reached its limit for today. Please try again tomorrow.";
 
 const TOO_MUCH_TEXT =
   "This document has too much text. Split it into smaller files and upload them separately.";
@@ -164,6 +168,11 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
     const embeddings = await embeddingService.createEmbeddings(
       chunks.map((chunk) => chunk.content),
       "RETRIEVAL_DOCUMENT",
+      // A long document takes minutes, so do not finish one nobody wants
+      async () => {
+        const status = await getStatus().catch(() => "UNKNOWN");
+        if (status === "DELETED") throw new Error("Document was deleted");
+      },
     );
     if ((await getStatus()) === "DELETED") return await cleanUpDeleted();
 
@@ -197,14 +206,17 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
       { documentId, chunks: chunks.length },
       "Document processing finished",
     );
-  } catch (error) {
-    logger.error(
-      { err: error, documentId, attempt: job.attemptsMade + 1 },
-      "Document processing failed",
-    );
-    // A delete in the middle of a step can also surface as an error
+  } catch (cause) {
+    // A delete in the middle of a step also surfaces as an error
     const currentStatus = await getStatus().catch(() => "UNKNOWN");
     if (currentStatus === "DELETED") return cleanUpDeleted();
+    logger.error(
+      { err: cause, documentId, attempt: job.attemptsMade + 1 },
+      "Document processing failed",
+    );
+    const error = readQuotaRefusal(cause)?.isDaily
+      ? new DocumentError(DAILY_LIMIT)
+      : cause;
 
     // attemptsMade does not count the attempt that is running now
     const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);

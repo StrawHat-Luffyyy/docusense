@@ -56,6 +56,8 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** As in Google's errors */
+    readonly details?: object[],
   ) {
     super(message);
   }
@@ -158,12 +160,20 @@ export class Fakes {
       if (res.headersSent) return res.destroy();
       const status = error instanceof HttpError ? error.status : 500;
       this.json(res, status, {
-        error: { code: status, message: String(error.message), status: "FAKE" },
+        error: {
+          code: status,
+          message: String(error.message),
+          status: "FAKE",
+          details: error.details,
+        },
         // Clerk's shape
         errors: [{ code: "fake", message: String(error.message) }],
       });
     });
   });
+  /** Like Gemini's limit per minute. It counts texts, not requests. */
+  embedLimit?: { texts: number; windowMs: number };
+  private embedded: { at: number; texts: number }[] = [];
   /** Extra routes of the long-running server */
   control?: (path: string, body: any) => Promise<unknown>;
 
@@ -318,7 +328,8 @@ export class Fakes {
     if (pathname.startsWith("/control/") && this.control) {
       return this.json(res, 200, (await this.control(pathname, body)) ?? {});
     }
-    if (pathname.startsWith("/gemini/")) return this.gemini(pathname, body, res);
+    if (pathname.startsWith("/gemini/"))
+      return this.gemini(pathname, body, res);
     if (pathname.startsWith("/pinecone/")) {
       const answer = await this.pinecone(pathname, body, raw.length, req);
       return this.json(res, 200, answer);
@@ -336,12 +347,42 @@ export class Fakes {
 
   // --- Gemini ---
 
+  /** Refuses what does not fit as a whole and does not count it, like Gemini. */
+  private checkEmbedLimit(texts: number) {
+    if (!this.embedLimit) return;
+    const { texts: limit, windowMs } = this.embedLimit;
+    const now = Date.now();
+    this.embedded = this.embedded.filter((e) => e.at > now - windowMs);
+    const used = this.embedded.reduce((sum, e) => sum + e.texts, 0);
+    if (used + texts > limit) {
+      const seconds = (this.embedded[0].at + windowMs - now) / 1000;
+      throw new HttpError(429, "You exceeded your current quota", [
+        {
+          "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+          violations: [
+            {
+              quotaId:
+                "EmbedContentRequestsPerMinutePerUserPerProjectPerModel-FreeTier",
+              quotaValue: String(limit),
+            },
+          ],
+        },
+        {
+          "@type": "type.googleapis.com/google.rpc.RetryInfo",
+          retryDelay: `${Math.ceil(seconds)}s`,
+        },
+      ]);
+    }
+    this.embedded.push({ at: now, texts });
+  }
+
   private async gemini(path: string, body: any, res: http.ServerResponse) {
     if (path.endsWith(":batchEmbedContents")) {
       await this.begin("embed", body);
       if (body.requests.length > 100) {
         throw new HttpError(400, "at most 100 requests can be in one batch");
       }
+      this.checkEmbedLimit(body.requests.length);
       return this.json(res, 200, {
         embeddings: body.requests.map((request: any) => ({
           values: embed(
