@@ -4,6 +4,10 @@
 /* next-themes sets the class, so `dark:` has to follow it and not the OS */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Screens that show the scroll scene on the landing page. All others get its
+   steps one below the other. */
+@custom-variant scene (@media (min-width: 64rem) and (min-height: 38rem) and (prefers-reduced-motion: no-preference));
+
 :root {
   color-scheme: light;
 

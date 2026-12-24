@@ -1,9 +1,12 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { Facts } from "@/components/landing/Facts";
+import { Footer } from "@/components/landing/Footer";
 import { Header } from "@/components/landing/Header";
 import { Hero } from "@/components/landing/Hero";
-import { Features } from "@/components/landing/Features";
-import { Footer } from "@/components/landing/Footer";
+import { HowItWorks } from "@/components/landing/HowItWorks";
+import { Product } from "@/components/landing/Product";
+import { Sources } from "@/components/landing/Sources";
 
 export default async function Home() {
   const { userId } = await auth();
@@ -13,13 +16,16 @@ export default async function Home() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-white dark:bg-zinc-950 selection:bg-indigo-100 selection:text-indigo-900 dark:selection:bg-indigo-900/30 dark:selection:text-indigo-200">
+    <>
       <Header />
-      <div className="flex-1">
+      <main>
         <Hero />
-        <Features />
-      </div>
+        <HowItWorks />
+        <Product />
+        <Sources />
+        <Facts />
+      </main>
       <Footer />
-    </main>
+    </>
   );
 }

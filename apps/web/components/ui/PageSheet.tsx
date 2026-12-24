@@ -17,6 +17,7 @@ export function PageSheet({
   sizes,
   priority,
   className,
+  children,
 }: {
   page: number;
   marks?: readonly MarkRect[];
@@ -26,6 +27,8 @@ export function PageSheet({
   sizes: string;
   priority?: boolean;
   className?: string;
+  /** More on top of the page, placed in percent */
+  children?: React.ReactNode;
 }) {
   return (
     <div
@@ -57,6 +60,7 @@ export function PageSheet({
           }}
         />
       ))}
+      {children}
     </div>
   );
 }
