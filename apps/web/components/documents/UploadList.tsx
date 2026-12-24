@@ -65,7 +65,7 @@ export function UploadList({
       </ul>
 
       {isTransferRunning && (
-        <p className="px-1 pt-3 text-xs text-zinc-500">
+        <p className="px-1 pt-3 text-xs text-zinc-400">
           You can close this window, but keep the page open until the files are
           uploaded.
         </p>
@@ -96,7 +96,7 @@ function UploadRow({
             {filename}
           </p>
           <p
-            className={`text-xs break-words ${phase === "failed" ? "text-red-400" : "text-zinc-500"}`}
+            className={`text-xs break-words ${phase === "failed" ? "text-red-400" : "text-zinc-400"}`}
           >
             {text}
           </p>

@@ -50,7 +50,7 @@ export function ConversationMenu({
           className="z-50 w-80 max-w-[calc(100vw-2rem)] max-h-[min(28rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 shadow-xl p-2 outline-none [color-scheme:dark] animate-in fade-in duration-200"
         >
           {!chats && !error && (
-            <p className="p-3 text-sm text-zinc-500">Loading chats...</p>
+            <p className="p-3 text-sm text-zinc-400">Loading chats...</p>
           )}
           {!chats && error && (
             <div role="alert" className="p-3 text-sm text-red-400">
@@ -179,7 +179,7 @@ function ConversationRow({
         <span className="block truncate text-sm text-zinc-200">
           {chat.title}
         </span>
-        <span className="block text-[11px] text-zinc-500">
+        <span className="block text-[11px] text-zinc-400">
           {getRelativeTime(chat.updatedAt)}
         </span>
       </button>

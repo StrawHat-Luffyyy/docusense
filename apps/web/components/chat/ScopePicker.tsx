@@ -88,7 +88,7 @@ export function ScopePicker({
                 </label>
               );
             })}
-            <p className="px-3 py-2 text-xs text-zinc-500">
+            <p className="px-3 py-2 text-xs text-zinc-400">
               {indexed.length === 0
                 ? "No documents are ready to search yet."
                 : `Choose up to ${MAX_DOCUMENTS} documents.`}

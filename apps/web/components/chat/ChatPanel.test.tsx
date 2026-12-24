@@ -317,6 +317,9 @@ describe("managing chats", () => {
     await user.type(input, " Better {Enter}");
 
     expect(await within(list).findByText("Better")).toBeInTheDocument();
+    expect(
+      within(list).getByRole("button", { name: "Rename Better" }),
+    ).toHaveFocus();
     expect(JSON.parse(rename.mock.calls[0][0].data)).toEqual({
       title: "Better",
     });

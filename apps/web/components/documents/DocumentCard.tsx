@@ -61,7 +61,7 @@ export function DocumentCard({
         )}
       </p>
 
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3 text-[10px] text-zinc-500 font-medium">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3 text-[10px] text-zinc-400 font-medium">
         {typeLabel && <span>{typeLabel}</span>}
         {!!doc.sizeBytes && (
           <span className="flex items-center gap-0.5">

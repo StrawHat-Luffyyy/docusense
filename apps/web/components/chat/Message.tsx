@@ -41,7 +41,7 @@ function MessageNotice({
     <div
       role={isStopped ? "status" : "alert"}
       className={`mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm ${
-        isStopped ? "text-zinc-500" : "text-red-400"
+        isStopped ? "text-zinc-400" : "text-red-400"
       }`}
     >
       <span className="inline-flex items-center gap-1.5">
@@ -86,7 +86,7 @@ export function Message({
         {isUser ? "U" : <Sparkles className="w-4 h-4" />}
       </div>
       <div className="flex-1 min-w-0 pt-1">
-        <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-2">
+        <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
           {isUser ? "You" : "DocuSense AI"}
         </div>
         <div className="leading-relaxed whitespace-pre-wrap break-words text-[15px] text-zinc-200">

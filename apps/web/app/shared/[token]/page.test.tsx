@@ -120,3 +120,17 @@ test("a text file is named as such and has no pages", async () => {
   expect(await screen.findByText("Text file")).toBeInTheDocument();
   expect(screen.queryByText("Pages")).not.toBeInTheDocument();
 });
+
+test("shows any file name as plain text", async () => {
+  const filename = 'Übersicht रिपोर्ट <img src=x onerror="alert(1)">.pdf';
+  serve({
+    [DETAILS]: [
+      200,
+      { document: { ...sharedDoc, filename, includesFile: false } },
+    ],
+  });
+  renderPage();
+  expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  await screen.findByRole("heading", { name: filename });
+  expect(document.querySelector("img")).toBeNull();
+});

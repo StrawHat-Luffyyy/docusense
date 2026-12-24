@@ -112,7 +112,7 @@ export default function SharedDocumentPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <p className="text-muted-foreground animate-pulse">
+        <p role="status" className="text-muted-foreground animate-pulse">
           Loading shared document...
         </p>
       </div>
@@ -122,7 +122,10 @@ export default function SharedDocumentPage() {
   if (error || !doc) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background">
-        <div className="bg-card p-8 rounded-xl border border-destructive/30 shadow-sm max-w-md w-full text-center">
+        <div
+          role="alert"
+          className="bg-card p-8 rounded-xl border border-destructive/30 shadow-sm max-w-md w-full text-center"
+        >
           <div className="w-16 h-16 bg-destructive/15 text-destructive rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">
             !
           </div>
