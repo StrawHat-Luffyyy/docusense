@@ -1,8 +1,7 @@
 "use client";
 
 import React from "react";
-import { X } from "lucide-react";
-import { Modal, ModalClose, ModalTitle } from "@/components/ui/Modal";
+import { Modal, ModalCloseIcon, ModalTitle } from "@/components/ui/Modal";
 import {
   isTransferring,
   type useDocumentUpload,
@@ -17,14 +16,13 @@ export function UploadModal({
   ...actions
 }: { onClose: () => void } & ReturnType<typeof useDocumentUpload>) {
   return (
-    <Modal onClose={onClose} className="max-w-lg pt-10">
-      <ModalTitle className="sr-only">Upload documents</ModalTitle>
-      <ModalClose
-        aria-label="Close"
-        className="absolute top-0 right-0 p-1 text-zinc-400 hover:text-white transition-colors"
-      >
-        <X className="w-5 h-5" />
-      </ModalClose>
+    <Modal onClose={onClose} className="max-w-lg p-5">
+      <div className="mb-4 flex items-center justify-between">
+        <ModalTitle className="text-lg font-semibold tracking-tight">
+          Upload documents
+        </ModalTitle>
+        <ModalCloseIcon />
+      </div>
       <UploadDropzone
         isCompact={uploads.length > 0}
         activeCount={uploads.filter(isTransferring).length}

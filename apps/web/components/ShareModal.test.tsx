@@ -23,8 +23,6 @@ test("turning sharing on reveals the link, and Copy puts it on the clipboard", a
     />,
   );
 
-  // It renders outside the dashboard, whose colours are always the dark ones
-  expect(screen.getByRole("dialog").closest(".dark")).not.toBeNull();
   const toggle = screen.getByRole("switch", { name: "Public Access" });
   expect(toggle).not.toBeChecked();
   expect(screen.getByRole("dialog")).toHaveTextContent(

@@ -20,7 +20,7 @@ const citation: CitationData = {
 };
 
 test("hovering shows the preview, and a click opens the cited page", async () => {
-  render(<Citation citation={citation} number={1} variant="badge" />);
+  render(<Citation citation={citation} number={1} variant="row" />);
   const button = screen.getByRole("button", { name: /report\.pdf/ });
   await userEvent.hover(button);
   expect(await screen.findByText("Revenue grew.")).toBeInTheDocument();
@@ -33,6 +33,14 @@ test("hovering shows the preview, and a click opens the cited page", async () =>
     page: 4,
     passage: "Revenue grew.",
   });
+  expect(screen.queryByText("Revenue grew.")).not.toBeInTheDocument();
+});
+
+test("a preview that was on its way does not open after the click", async () => {
+  render(<Citation citation={citation} number={1} variant="inline" />);
+  await userEvent.click(screen.getByRole("button"));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(screen.queryByText("Revenue grew.")).not.toBeInTheDocument();
 });
 
 test("the keyboard reaches the preview and the document", async () => {
@@ -49,13 +57,13 @@ test("a source without pages shows no page", () => {
     <Citation
       citation={{ ...citation, documentName: "notes.txt", pageNumber: null }}
       number={2}
-      variant="badge"
+      variant="row"
     />,
   );
-  expect(screen.getByRole("button")).toHaveTextContent(/^\[2\]notes\.txt$/);
+  expect(screen.getByRole("button")).toHaveTextContent(/^2notes\.txt$/);
 });
 
-test.each(["inline", "badge"] as const)(
+test.each(["inline", "row"] as const)(
   "a deleted document is named but cannot be opened (%s)",
   (variant) => {
     render(

@@ -9,20 +9,12 @@ export function TenantSwitcher() {
       appearance={{
         elements: {
           rootBox: "w-full",
-          organizationSwitcherTrigger: `
-            w-full
-            h-12
-            rounded-xl
-            border
-            border-zinc-800
-            bg-zinc-900
-            px-3
-            hover:bg-zinc-800
-            transition
-          `,
+          organizationSwitcherTrigger:
+            "w-full h-9 justify-between rounded px-2 hover:bg-muted transition-colors",
           organizationPreviewTextContainer: "text-sm",
-          organizationPreviewMainIdentifier: "font-medium text-zinc-100",
-          organizationPreviewSecondaryIdentifier: "text-zinc-500 text-xs",
+          organizationPreviewMainIdentifier: "font-medium text-foreground",
+          organizationPreviewSecondaryIdentifier:
+            "text-muted-foreground text-xs",
         },
       }}
     />

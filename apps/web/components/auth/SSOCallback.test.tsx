@@ -13,7 +13,10 @@ test("shows a way back when the callback fails", async () => {
   clerk.handleRedirectCallback.mockRejectedValue(new Error("no attempt"));
   render(<SSOCallback />);
   await act(() => vi.advanceTimersByTimeAsync(0));
-  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/sign-in");
+  expect(screen.getByRole("link", { name: "Back to sign in" })).toHaveAttribute(
+    "href",
+    "/sign-in",
+  );
   expect(screen.queryByText("Signing you in...")).not.toBeInTheDocument();
 });
 
@@ -22,5 +25,7 @@ test("stops waiting when nothing happens", async () => {
   render(<SSOCallback />);
   expect(screen.getByText("Signing you in...")).toBeInTheDocument();
   await act(() => vi.advanceTimersByTimeAsync(20_000));
-  expect(screen.getByText("We could not finish signing you in")).toBeInTheDocument();
+  expect(
+    screen.getByText("We could not finish signing you in"),
+  ).toBeInTheDocument();
 });

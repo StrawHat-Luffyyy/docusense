@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
-import { KeyRound } from "lucide-react";
 import { authErrorMessage } from "./clerkErrors";
-import { ErrorAlert, Field, StepHeading, SubmitButton, linkClass } from "./fields";
+import {
+  ErrorAlert,
+  Field,
+  StepHeading,
+  SubmitButton,
+  linkClass,
+} from "./fields";
 
 const RESEND_SECONDS = 30;
 
@@ -112,7 +117,6 @@ export function CodeForm({
         <Field
           ref={inputRef}
           label={label}
-          icon={KeyRound}
           name="code"
           type="text"
           inputMode={numeric ? "numeric" : "text"}
@@ -123,15 +127,15 @@ export function CodeForm({
           value={code}
           onChange={(e) => setCode(e.target.value)}
           readOnly={loading}
-          placeholder={numeric ? "Enter the 6-digit code" : "Enter a backup code"}
+          placeholder={
+            numeric ? "Enter the 6-digit code" : "Enter a backup code"
+          }
         />
         <SubmitButton loading={loading}>Verify</SubmitButton>
       </form>
 
-      <div className="mt-6 flex flex-col items-center gap-3 text-sm font-medium text-zinc-600 dark:text-zinc-400">
-        <p role="status">
-          {sending ? "Sending code..." : notice}
-        </p>
+      <div className="mt-6 flex flex-col items-start gap-3 text-sm text-muted-foreground">
+        <p role="status">{sending ? "Sending code..." : notice}</p>
         {send && (
           <button
             type="button"

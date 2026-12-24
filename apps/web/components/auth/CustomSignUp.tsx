@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { useSignUp } from "@clerk/nextjs/legacy";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AtSign, Lock, Mail, Phone, User, type LucideIcon } from "lucide-react";
 import { CodeForm } from "./CodeForm";
 import { OAuthButtons } from "./OAuthButtons";
 import { apiErrorMessage, authErrorMessage, hasErrorCode } from "./clerkErrors";
@@ -14,6 +13,7 @@ import {
   StepHeading,
   SubmitButton,
   linkClass,
+  footnoteClass,
 } from "./fields";
 import {
   AFTER_AUTH_URL,
@@ -25,32 +25,82 @@ type SignUpAttempt = NonNullable<ReturnType<typeof useSignUp>["signUp"]>;
 
 /** Details Clerk can ask for that this form knows how to collect. */
 const DETAILS = {
-  first_name: { param: "firstName", label: "First name", icon: User, type: "text", autoComplete: "given-name" },
-  last_name: { param: "lastName", label: "Last name", icon: User, type: "text", autoComplete: "family-name" },
-  username: { param: "username", label: "Username", icon: AtSign, type: "text", autoComplete: "username" },
-  email_address: { param: "emailAddress", label: "Work email", icon: Mail, type: "email", autoComplete: "email" },
-  phone_number: { param: "phoneNumber", label: "Phone number", icon: Phone, type: "tel", autoComplete: "tel" },
-  password: { param: "password", label: "Password", icon: Lock, type: "password", autoComplete: "new-password" },
+  first_name: {
+    param: "firstName",
+    label: "First name",
+    type: "text",
+    autoComplete: "given-name",
+  },
+  last_name: {
+    param: "lastName",
+    label: "Last name",
+    type: "text",
+    autoComplete: "family-name",
+  },
+  username: {
+    param: "username",
+    label: "Username",
+    type: "text",
+    autoComplete: "username",
+  },
+  email_address: {
+    param: "emailAddress",
+    label: "Work email",
+    type: "email",
+    autoComplete: "email",
+  },
+  phone_number: {
+    param: "phoneNumber",
+    label: "Phone number",
+    type: "tel",
+    autoComplete: "tel",
+  },
+  password: {
+    param: "password",
+    label: "Password",
+    type: "password",
+    autoComplete: "new-password",
+  },
 } satisfies Record<
   string,
-  { param: string; label: string; icon: LucideIcon; type: string; autoComplete: string }
+  {
+    param: string;
+    label: string;
+    type: string;
+    autoComplete: string;
+  }
 >;
 
 type Detail = keyof typeof DETAILS;
 
 type Step =
   | { name: "start" }
-  | { name: "verify"; attempt: SignUpAttempt; strategy: "email_code" | "phone_code"; sentTo: string }
+  | {
+      name: "verify";
+      attempt: SignUpAttempt;
+      strategy: "email_code" | "phone_code";
+      sentTo: string;
+    }
   | { name: "details"; attempt: SignUpAttempt; missing: Detail[] }
   | { name: "blocked" };
 
 /** What to show next for a sign-up that is not complete. */
 function nextStep(attempt: SignUpAttempt): Step {
   if (attempt.unverifiedFields.includes("email_address")) {
-    return { name: "verify", attempt, strategy: "email_code", sentTo: attempt.emailAddress ?? "your email" };
+    return {
+      name: "verify",
+      attempt,
+      strategy: "email_code",
+      sentTo: attempt.emailAddress ?? "your email",
+    };
   }
   if (attempt.unverifiedFields.includes("phone_number")) {
-    return { name: "verify", attempt, strategy: "phone_code", sentTo: attempt.phoneNumber ?? "your phone" };
+    return {
+      name: "verify",
+      attempt,
+      strategy: "phone_code",
+      sentTo: attempt.phoneNumber ?? "your phone",
+    };
   }
   const missing = attempt.missingFields;
   if (missing.length > 0 && missing.every((f): f is Detail => f in DETAILS)) {
@@ -80,7 +130,9 @@ export function CustomSignUp() {
 
     const oauthError = signUp.verifications?.externalAccount?.error;
     if (oauthError) {
-      setError(apiErrorMessage(oauthError, "That sign-up did not work. Try again."));
+      setError(
+        apiErrorMessage(oauthError, "That sign-up did not work. Try again."),
+      );
       // Clerk keeps the failed attempt, and would show this again on every visit
       signUp.create({}).catch(() => {});
     } else if (isContinuing() && signUp.status === "missing_requirements") {
@@ -112,7 +164,9 @@ export function CustomSignUp() {
         router.replace(AFTER_AUTH_URL);
         return;
       }
-      setError(authErrorMessage(err, "We could not create your account. Try again."));
+      setError(
+        authErrorMessage(err, "We could not create your account. Try again."),
+      );
     }
     setLoading(false);
   };
@@ -133,8 +187,8 @@ export function CustomSignUp() {
         description={
           <>
             Enter the code we send to{" "}
-            <span className="text-zinc-800 dark:text-zinc-200">{sentTo}</span>.
-            It can take a minute to arrive.
+            <span className="text-foreground">{sentTo}</span>. It can take a
+            minute to arrive.
           </>
         }
         send={async () => {
@@ -175,7 +229,6 @@ export function CustomSignUp() {
             <Field
               key={f}
               label={DETAILS[f].label}
-              icon={DETAILS[f].icon}
               type={DETAILS[f].type}
               name={f}
               autoComplete={DETAILS[f].autoComplete}
@@ -208,7 +261,11 @@ export function CustomSignUp() {
             description="Your account needs something this page cannot collect. Ask your workspace admin for an invite, or try again with Google or GitHub."
           />
         </div>
-        <button type="button" onClick={startOver} className={`text-sm ${linkClass}`}>
+        <button
+          type="button"
+          onClick={startOver}
+          className={`text-sm ${linkClass}`}
+        >
           Start again
         </button>
       </div>
@@ -219,7 +276,7 @@ export function CustomSignUp() {
     <div className="w-full">
       <StepHeading
         title="Create your account"
-        description="Get started with DocuSense"
+        description="Then add a document and ask about it."
       />
       <ErrorAlert message={error} />
 
@@ -237,7 +294,6 @@ export function CustomSignUp() {
       >
         <Field
           label="Work email"
-          icon={Mail}
           type="email"
           name="email"
           autoComplete="email"
@@ -249,11 +305,9 @@ export function CustomSignUp() {
         />
         <Field
           label="Password"
-          icon={Lock}
           type="password"
           name="password"
           autoComplete="new-password"
-          placeholder="••••••••"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           readOnly={loading}
@@ -265,7 +319,7 @@ export function CustomSignUp() {
         </SubmitButton>
       </form>
 
-      <div className="mt-8 text-center text-sm font-medium text-zinc-600 dark:text-zinc-400">
+      <div className={footnoteClass}>
         Already have an account?{" "}
         <Link href="/sign-in" className={linkClass}>
           Sign in

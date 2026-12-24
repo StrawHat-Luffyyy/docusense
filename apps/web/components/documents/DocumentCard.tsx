@@ -1,16 +1,13 @@
 import React from "react";
-import {
-  Clock,
-  FileText,
-  HardDrive,
-  Layers,
-  Loader2,
-  RotateCw,
-  Trash2,
-} from "lucide-react";
+import { Loader2, RotateCw, Trash2 } from "lucide-react";
 import { fileTypeLabel } from "@/components/documents/fileTypes";
+import { textButtonClass } from "@/components/ui/Button";
 import { useDocumentViewer } from "@/components/viewer/DocumentViewer";
-import { getFailureReason, STATUS_STYLES } from "@/lib/documentStatus";
+import {
+  getFailureReason,
+  STATUS_LABELS,
+  STATUS_STYLES,
+} from "@/lib/documentStatus";
 import { formatBytes, getRelativeTime } from "@/lib/format";
 import type { DocumentItem } from "@/lib/types";
 
@@ -24,6 +21,7 @@ export interface DocumentActions {
   onRetry: (doc: DocumentItem) => void;
 }
 
+/** One row of the library. */
 export function DocumentCard({
   doc,
   canManage,
@@ -40,57 +38,95 @@ export function DocumentCard({
   const viewer = useDocumentViewer();
 
   return (
-    <li className="group rounded-xl border border-white/5 bg-zinc-900/40 hover:bg-zinc-800/80 hover:border-indigo-500/30 transition-all p-3">
-      <p
-        className="text-sm font-medium truncate mb-1.5 text-zinc-200"
-        title={doc.filename}
-      >
-        {doc.status === "PENDING" ? (
-          doc.filename // there is no file to open yet
-        ) : (
-          <button
-            type="button"
-            onClick={() =>
-              viewer.open({ documentId: doc.id, filename: doc.filename })
-            }
-            aria-label={`Open ${doc.filename}`}
-            className="max-w-full truncate align-bottom hover:text-indigo-300 transition-colors"
-          >
-            {doc.filename}
-          </button>
-        )}
-      </p>
-
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-3 text-[10px] text-zinc-400 font-medium">
-        {typeLabel && <span>{typeLabel}</span>}
-        {!!doc.sizeBytes && (
-          <span className="flex items-center gap-0.5">
-            <HardDrive className="w-2.5 h-2.5" />
-            {formatBytes(doc.sizeBytes)}
-          </span>
-        )}
-        {!!doc.pageCount && (
-          <span className="flex items-center gap-0.5">
-            <FileText className="w-2.5 h-2.5" />
-            {doc.pageCount}p
-          </span>
-        )}
-        {!!doc.chunkCount && (
-          <span className="flex items-center gap-0.5">
-            <Layers className="w-2.5 h-2.5" />
-            {doc.chunkCount} {doc.chunkCount === 1 ? "chunk" : "chunks"}
-          </span>
-        )}
-        <span className="flex items-center gap-0.5 ml-auto">
-          <Clock className="w-2.5 h-2.5" />
-          {getRelativeTime(doc.createdAt)}
+    <li className="group px-4 py-3 transition-colors hover:bg-muted/50">
+      <div className="flex items-baseline gap-3">
+        <p
+          className="min-w-0 flex-1 truncate text-sm font-medium"
+          title={doc.filename}
+        >
+          {doc.status === "PENDING" ? (
+            doc.filename // there is no file to open yet
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                viewer.open({ documentId: doc.id, filename: doc.filename })
+              }
+              aria-label={`Open ${doc.filename}`}
+              className="max-w-full truncate align-bottom underline decoration-transparent underline-offset-4 transition-colors hover:decoration-foreground"
+            >
+              {doc.filename}
+            </button>
+          )}
+        </p>
+        <span
+          className={`shrink-0 text-xs font-medium ${STATUS_STYLES[doc.status]}`}
+        >
+          {STATUS_LABELS[doc.status]}
         </span>
       </div>
 
+      <div className="mt-1 flex h-6 items-center gap-3 text-xs text-muted-foreground">
+        {typeLabel && <span>{typeLabel}</span>}
+        {!!doc.pageCount && (
+          <span>
+            {doc.pageCount} {doc.pageCount === 1 ? "page" : "pages"}
+          </span>
+        )}
+        {!!doc.sizeBytes && <span>{formatBytes(doc.sizeBytes)}</span>}
+
+        <div className="relative ml-auto flex items-center">
+          <span
+            className={
+              canManage && !isDeleting
+                ? "transition-opacity [@media(hover:hover)]:group-focus-within:opacity-0 [@media(hover:hover)]:group-hover:opacity-0 [@media(hover:none)]:hidden"
+                : isDeleting
+                  ? "invisible"
+                  : ""
+            }
+          >
+            {getRelativeTime(doc.createdAt)}
+          </span>
+
+          {canManage && (
+            // Hidden until hover only where hovering exists, so touch always
+            // shows them, and shown again when the keyboard reaches them
+            <div
+              className={`right-0 flex items-center gap-3 transition-opacity [@media(hover:hover)]:absolute group-focus-within:opacity-100 group-hover:opacity-100 ${
+                isDeleting ? "" : "[@media(hover:hover)]:opacity-0"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => onShare(doc)}
+                aria-label={`Share ${doc.filename}`}
+                className={textButtonClass}
+              >
+                Share
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(doc)}
+                disabled={isDeleting}
+                aria-label={`Delete ${doc.filename}`}
+                title="Delete document"
+                className="-m-1 rounded p-1 transition-colors hover:text-destructive"
+              >
+                {isDeleting ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                ) : (
+                  <Trash2 aria-hidden className="size-4" />
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
       {failureReason && (
-        <div className="mb-3 text-xs">
+        <div className="mt-1.5 text-xs">
           <p
-            className={`break-words ${doc.status === "FAILED" ? "text-red-400" : "text-zinc-400"}`}
+            className={`break-words ${doc.status === "FAILED" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {failureReason}
           </p>
@@ -99,59 +135,16 @@ export function DocumentCard({
             onClick={() => onRetry(doc)}
             disabled={isRetrying}
             aria-label={`Retry ${doc.filename}`}
-            className="mt-1.5 inline-flex items-center gap-1 font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-60"
+            className={`mt-1.5 inline-flex items-center gap-1.5 ${textButtonClass}`}
           >
             <RotateCw
-              className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`}
+              aria-hidden
+              className={`size-3 ${isRetrying ? "animate-spin" : ""}`}
             />
             {isRetrying ? "Retrying..." : "Retry"}
           </button>
         </div>
       )}
-
-      <div className="flex items-center justify-between">
-        <span
-          className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wide font-semibold px-2 py-1 rounded-full ${STATUS_STYLES[doc.status]}`}
-        >
-          {doc.status === "PROCESSING" && (
-            <span className="h-1.5 w-1.5 rounded-full bg-warning animate-pulse" />
-          )}
-          {doc.status}
-        </span>
-
-        {canManage && (
-          // Hidden until hover only where hovering exists, so touch always
-          // shows them, and shown again when the keyboard reaches them
-          <div
-            className={`flex items-center gap-3 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 ${
-              isDeleting ? "" : "[@media(hover:hover)]:opacity-0"
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => onShare(doc)}
-              aria-label={`Share ${doc.filename}`}
-              className="text-xs font-medium text-indigo-400 hover:text-indigo-300"
-            >
-              Share
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(doc)}
-              disabled={isDeleting}
-              aria-label={`Delete ${doc.filename}`}
-              title="Delete document"
-              className="p-1 -m-1 text-zinc-500 hover:text-red-400 transition-colors"
-            >
-              {isDeleting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-        )}
-      </div>
     </li>
   );
 }

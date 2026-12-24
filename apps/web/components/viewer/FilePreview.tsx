@@ -3,8 +3,9 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import axios from "axios";
-import { Download, ExternalLink, Loader2, RotateCw } from "lucide-react";
+import { Download, ExternalLink, RotateCw } from "lucide-react";
 import { toast } from "sonner";
+import { Button, buttonVariants } from "@/components/ui/Button";
 import { ApiError, getErrorMessage } from "@/lib/api/errors";
 import { DOCX_MIME_TYPE } from "@/lib/fileTypes";
 import type { FileAccess } from "@/lib/types";
@@ -12,9 +13,6 @@ import type { FileAccess } from "@/lib/types";
 // The server's URLs live for 5 minutes. Replacing them sooner keeps the links
 // working for as long as the document is open.
 const URL_REFRESH_MS = 4 * 60 * 1000;
-
-const ACTION =
-  "inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted/80 transition disabled:opacity-50";
 
 /** The document or its link is gone, so trying again cannot help. */
 function isGone(error: unknown): boolean {
@@ -90,14 +88,9 @@ export function FilePreview({
       <Notice role="alert">
         <p>{getErrorMessage(error, "Couldn't load the document.")}</p>
         {!isGone(error) && (
-          <button
-            type="button"
-            onClick={reload}
-            disabled={isFetching}
-            className={ACTION}
-          >
+          <Button size="sm" onClick={reload} disabled={isFetching}>
             Try again
-          </button>
+          </Button>
         )}
       </Notice>
     );
@@ -105,8 +98,7 @@ export function FilePreview({
   if (!data) {
     return (
       <Notice role="status">
-        <Loader2 aria-hidden className="h-6 w-6 animate-spin" />
-        <p>Loading document...</p>
+        <p className="animate-pulse">Loading document...</p>
       </Notice>
     );
   }
@@ -122,21 +114,16 @@ export function FilePreview({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className={ACTION}
+          className={buttonVariants({ size: "sm" })}
         >
-          <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+          <ExternalLink aria-hidden className="size-3.5" />
           Open in new tab
         </a>
       )}
-      <button
-        type="button"
-        onClick={download}
-        disabled={isDownloading}
-        className={ACTION}
-      >
-        <Download aria-hidden className="h-3.5 w-3.5" />
+      <Button size="sm" onClick={download} disabled={isDownloading}>
+        <Download aria-hidden className="size-3.5" />
         Download
-      </button>
+      </Button>
     </>
   );
 
@@ -145,19 +132,18 @@ export function FilePreview({
       <div className="flex h-full min-h-0 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {actions}
-          <button
-            type="button"
-            onClick={reload}
-            disabled={isFetching}
-            className={ACTION}
-          >
-            <RotateCw aria-hidden className="h-3.5 w-3.5" />
+          <Button size="sm" onClick={reload} disabled={isFetching}>
+            <RotateCw aria-hidden className="size-3.5" />
             Reload
-          </button>
+          </Button>
         </div>
         <Frame
-          key={loadCount}
-          url={url}
+          // Another cited page of the same file has to load again to open there
+          key={`${loadCount}:${page ?? ""}`}
+          // Chrome's list of page thumbnails would take half of the width
+          url={
+            isPdf ? `${data.url}#${page ? `page=${page}&` : ""}navpanes=0` : url
+          }
           title={filename}
           // Browsers refuse to show a PDF in a sandbox
           sandbox={isText ? "" : undefined}
@@ -198,7 +184,7 @@ function Frame({
       title={title}
       sandbox={sandbox}
       referrerPolicy="no-referrer"
-      className="min-h-0 w-full flex-1 rounded-lg border border-border bg-white [color-scheme:light]"
+      className="min-h-0 w-full flex-1 rounded border bg-white [color-scheme:light]"
     />
   );
 }
@@ -213,7 +199,7 @@ function Notice({
   return (
     <div
       role={role}
-      className="flex h-full flex-col items-center justify-center gap-4 rounded-lg border border-border bg-muted/20 p-6 text-center text-sm text-muted-foreground"
+      className="flex h-full flex-col items-center justify-center gap-4 rounded border bg-background p-6 text-center text-sm text-muted-foreground"
     >
       {children}
     </div>

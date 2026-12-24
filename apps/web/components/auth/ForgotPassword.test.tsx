@@ -22,7 +22,10 @@ vi.mock("@clerk/nextjs/legacy", () => ({
 
 beforeEach(resetClerk);
 
-const complete = signInBecomes({ status: "complete", createdSessionId: "sess_1" });
+const complete = signInBecomes({
+  status: "complete",
+  createdSessionId: "sess_1",
+});
 
 async function requestCode() {
   const user = userEvent.setup();
@@ -33,18 +36,31 @@ async function requestCode() {
 }
 
 async function reachNewPassword() {
-  signIn.create.mockImplementation(signInBecomes({ status: "needs_first_factor" }));
-  signIn.attemptFirstFactor.mockImplementation(signInBecomes({ status: "needs_new_password" }));
+  signIn.create.mockImplementation(
+    signInBecomes({ status: "needs_first_factor" }),
+  );
+  signIn.attemptFirstFactor.mockImplementation(
+    signInBecomes({ status: "needs_new_password" }),
+  );
   const user = await requestCode();
-  await user.type(await screen.findByLabelText("Verification code"), "123456{Enter}");
-  await user.type(await screen.findByLabelText("New password"), "a-new-password");
+  await user.type(
+    await screen.findByLabelText("Verification code"),
+    "123456{Enter}",
+  );
+  await user.type(
+    await screen.findByLabelText("New password"),
+    "a-new-password",
+  );
   return user;
 }
 
 test("resets the password and opens the dashboard", async () => {
   signIn.resetPassword.mockImplementation(complete);
   const user = await reachNewPassword();
-  await user.type(screen.getByLabelText("Repeat new password"), "a-new-password{Enter}");
+  await user.type(
+    screen.getByLabelText("Repeat new password"),
+    "a-new-password{Enter}",
+  );
 
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/dashboard"));
   expect(signIn.create).toHaveBeenCalledWith({
@@ -64,28 +80,47 @@ test("resets the password and opens the dashboard", async () => {
 
 test("does not save passwords that differ", async () => {
   const user = await reachNewPassword();
-  await user.type(screen.getByLabelText("Repeat new password"), "something-else{Enter}");
+  await user.type(
+    screen.getByLabelText("Repeat new password"),
+    "something-else{Enter}",
+  );
   expect(await screen.findByText(/do not match/)).toBeVisible();
   expect(signIn.resetPassword).not.toHaveBeenCalled();
 });
 
 test("asks for the second factor when the account has one", async () => {
   signIn.resetPassword.mockImplementation(
-    signInBecomes({ status: "needs_second_factor", supportedSecondFactors: [{ strategy: "totp" }] }),
+    signInBecomes({
+      status: "needs_second_factor",
+      supportedSecondFactors: [{ strategy: "totp" }],
+    }),
   );
   signIn.attemptSecondFactor.mockImplementation(complete);
   const user = await reachNewPassword();
-  await user.type(screen.getByLabelText("Repeat new password"), "a-new-password{Enter}");
-  await user.type(await screen.findByLabelText("Verification code"), "654321{Enter}");
+  await user.type(
+    screen.getByLabelText("Repeat new password"),
+    "a-new-password{Enter}",
+  );
+  await user.type(
+    await screen.findByLabelText("Verification code"),
+    "654321{Enter}",
+  );
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/dashboard"));
 });
 
 test("an email without an account looks the same as one with a wrong code", async () => {
   // A real account and a bad code
-  signIn.create.mockImplementation(signInBecomes({ status: "needs_first_factor" }));
-  signIn.attemptFirstFactor.mockRejectedValue(clerkError("form_code_incorrect"));
+  signIn.create.mockImplementation(
+    signInBecomes({ status: "needs_first_factor" }),
+  );
+  signIn.attemptFirstFactor.mockRejectedValue(
+    clerkError("form_code_incorrect"),
+  );
   let user = await requestCode();
-  await user.type(await screen.findByLabelText("Verification code"), "000000{Enter}");
+  await user.type(
+    await screen.findByLabelText("Verification code"),
+    "000000{Enter}",
+  );
   await screen.findByText(/not right or has expired/);
   const real = document.body.textContent;
 
@@ -93,7 +128,10 @@ test("an email without an account looks the same as one with a wrong code", asyn
   document.body.innerHTML = "";
   signIn.create.mockRejectedValue(clerkError("form_identifier_not_found"));
   user = await requestCode();
-  await user.type(await screen.findByLabelText("Verification code"), "000000{Enter}");
+  await user.type(
+    await screen.findByLabelText("Verification code"),
+    "000000{Enter}",
+  );
   await screen.findByText(/not right or has expired/);
 
   const withoutTimer = (text: string | null) => text?.replace(/in \d+s/, "");

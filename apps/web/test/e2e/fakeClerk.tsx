@@ -50,7 +50,7 @@ function Menu({
         {label}
       </button>
       {isOpen && (
-        <div className="absolute right-0 top-full z-50 mt-1 flex w-56 flex-col rounded-lg border border-zinc-700 bg-zinc-900 p-1 text-sm text-zinc-200">
+        <div className="absolute right-0 top-full z-50 mt-1 flex w-56 flex-col rounded-lg border border-border bg-popover p-1 text-sm text-popover-foreground">
           {children(() => setIsOpen(false))}
         </div>
       )}
@@ -58,7 +58,7 @@ function Menu({
   );
 }
 
-const ITEM = "rounded px-2 py-1.5 text-left hover:bg-zinc-800";
+const ITEM = "rounded px-2 py-1.5 text-left hover:bg-muted";
 
 export function OrganizationSwitcher({
   appearance,
@@ -100,7 +100,7 @@ export function UserButton() {
     <Menu
       name="Open user menu"
       label={USERS[session.userId].name}
-      triggerClass="text-zinc-300"
+      triggerClass="text-muted-foreground"
     >
       {() => (
         <button

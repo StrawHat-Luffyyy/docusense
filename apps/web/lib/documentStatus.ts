@@ -1,11 +1,19 @@
 import type { DocumentItem, DocumentStatus } from "@/lib/types";
 
+export const STATUS_LABELS: Record<DocumentStatus, string> = {
+  INDEXED: "Ready",
+  PROCESSING: "Reading",
+  PENDING: "Waiting for file",
+  FAILED: "Failed",
+  DELETED: "Deleted",
+};
+
 export const STATUS_STYLES: Record<DocumentStatus, string> = {
-  INDEXED: "bg-success/15 text-success",
-  PROCESSING: "bg-warning/15 text-warning",
-  PENDING: "bg-muted text-muted-foreground",
-  FAILED: "bg-destructive/10 text-destructive",
-  DELETED: "bg-muted text-muted-foreground",
+  INDEXED: "text-success",
+  PROCESSING: "text-warning",
+  PENDING: "text-muted-foreground",
+  FAILED: "text-destructive",
+  DELETED: "text-muted-foreground",
 };
 
 // An upload link lives for 10 minutes. A document still PENDING after that was
