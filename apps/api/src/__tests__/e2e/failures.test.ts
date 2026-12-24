@@ -15,7 +15,10 @@ describe.skipIf(!settings)("when processing goes wrong", () => {
     // The files share one database, so each waits for the ones before it
   }, 600_000);
   afterAll(() => stack?.stop());
-  afterEach(() => stack.fakes.clearFaults());
+  afterEach(() => {
+    stack.fakes.clearFaults();
+    stack.fakes.embedLimit = undefined;
+  });
 
   const newAdmin = () =>
     stack.as({
@@ -56,6 +59,40 @@ describe.skipIf(!settings)("when processing goes wrong", () => {
       vectors: 1,
     });
   }, 30_000);
+
+  it("waits for Gemini's limit with a long document, while questions work", async () => {
+    const admin = newAdmin();
+    await admin.index("a.txt", FILE_TYPES.txt, TEXT);
+    const pages = Array.from({ length: 250 }, (_, i) =>
+      i === 240
+        ? "The lighthouse keeper was called Ottoline Marsh."
+        : `Page ${i + 1} is about harbour number ${i + 1}.`,
+    );
+    stack.fakes.embedLimit = { texts: 100, windowMs: 6_000 };
+    const before = calls("embed");
+    const id = await admin.upload("long.pdf", FILE_TYPES.pdf, makePdf(pages));
+    await admin.process(id);
+    // The first batch is through and the second one was refused
+    await until(async () => calls("embed") >= before + 2, 20_000);
+    const answer = await admin.ask("How many vacation days do I get?");
+    expect(answer.text).toContain("27");
+    expect((await stored(id)).row.status).toBe("PROCESSING");
+
+    await admin.waitForStatus(id, "INDEXED");
+    expect(await stored(id)).toMatchObject({
+      row: { counted: 250, chunks: 250 },
+      vectors: 250,
+    });
+    const found = await admin.ask("Who was the lighthouse keeper?");
+    expect(found.text).toContain("Ottoline Marsh");
+    expect(found.citations![0]).toMatchObject({ documentId: id });
+
+    // It went on where it had stopped, instead of starting again
+    const firstTexts = stack.fakes.calls
+      .filter((c) => c.operation === "embed")
+      .map((c) => c.body.requests[0].content.parts[0].text);
+    expect(firstTexts.filter((t) => t.startsWith("Page 1 is"))).toHaveLength(1);
+  }, 90_000);
 
   it("fails after three attempts, and the retry button works", async () => {
     const admin = newAdmin();

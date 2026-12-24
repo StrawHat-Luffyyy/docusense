@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createRequire } from "module";
 import { readFileSync } from "fs";
 import path from "path";
+import { ApiError } from "@google/genai";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { IngestionJob } from "../../queues/ingestion.queue.js";
 import { FILE_TYPES } from "../../services/extract.types.js";
@@ -181,6 +182,7 @@ describe("processDocument", () => {
     expect(mocks.createEmbeddings).toHaveBeenCalledWith(
       chunks().map((c) => c.content),
       "RETRIEVAL_DOCUMENT",
+      expect.any(Function),
     );
     expect(mocks.upsertChunks.mock.calls[0].slice(0, 2)).toEqual([
       TENANT_ID,
@@ -272,6 +274,24 @@ describe("processDocument", () => {
       status: "FAILED",
       processingError:
         "Processing failed because of a temporary problem. Please try again.",
+    });
+  });
+
+  it("says so at once when the daily limit of Gemini is used up", async () => {
+    mocks.createEmbeddings.mockRejectedValue(
+      new ApiError({
+        status: 429,
+        message: '{"quotaId": "EmbedContentRequestsPerDayPerProject-FreeTier"}',
+      }),
+    );
+
+    await expect(processDocument(job(0))).rejects.toBeInstanceOf(
+      UnrecoverableError,
+    );
+    expect(document()).toMatchObject({
+      status: "FAILED",
+      processingError:
+        "The AI service has reached its limit for today. Please try again tomorrow.",
     });
   });
 
@@ -378,6 +398,24 @@ describe("processDocument", () => {
   });
 
   describe("document deleted while it is processed", () => {
+    it("stops embedding a long document that was deleted", async () => {
+      let batches = 0;
+      mocks.createEmbeddings.mockImplementation(
+        async (texts: string[], _task, beforeBatch) => {
+          for (; batches < 5; batches++) {
+            await beforeBatch();
+            state.document.status = "DELETED";
+          }
+          return texts.map(() => [1]);
+        },
+      );
+
+      await processDocument(job());
+
+      expect(batches).toBe(1);
+      expect(mocks.upsertChunks).not.toHaveBeenCalled();
+    });
+
     it("stops before writing when it was deleted during embedding", async () => {
       mocks.createEmbeddings.mockImplementation(async (texts: string[]) => {
         state.document.status = "DELETED";

@@ -27,6 +27,30 @@ const sentRequests = (call: number) =>
 const errorResponse = (code: number) =>
   Response.json({ error: { code, message: "try later" } }, { status: code });
 
+/** What Gemini really answered on 2026-12-24, with the help links left out */
+const quotaResponse = (
+  retryDelay = "21s",
+  quotaId = "EmbedContentRequestsPerMinutePerUserPerProjectPerModel-FreeTier",
+) =>
+  Response.json(
+    {
+      error: {
+        code: 429,
+        message: `You exceeded your current quota.\nPlease retry in ${retryDelay}.`,
+        status: "RESOURCE_EXHAUSTED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+            violations: [{ quotaId, quotaValue: "100" }],
+          },
+          { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay },
+        ],
+      },
+    },
+    { status: 429 },
+  );
+const manyTexts = Array.from({ length: 250 }, (_, i) => `text ${i}`);
+
 describe("embeddingService.createEmbeddings", () => {
   beforeEach(() => {
     mockFetch.mockReset();
@@ -66,19 +90,18 @@ describe("embeddingService.createEmbeddings", () => {
     expect(Math.hypot(...vector)).toBeCloseTo(1);
   });
 
-  it("sends at most 100 texts per request and keeps the order", async () => {
+  it("leaves room for questions in each batch and keeps the order", async () => {
     answerWithVectors();
-    const texts = Array.from({ length: 250 }, (_, i) => `text ${i}`);
 
     const vectors = await embeddingService.createEmbeddings(
-      texts,
+      manyTexts,
       "RETRIEVAL_DOCUMENT",
     );
 
     expect(vectors).toHaveLength(250);
     const sent = mockFetch.mock.calls.map((_, i) => sentRequests(i));
-    expect(sent.map((requests) => requests.length)).toEqual([100, 100, 50]);
-    expect(sent.flat().map((r) => r.content.parts[0].text)).toEqual(texts);
+    expect(sent.map((requests) => requests.length)).toEqual([90, 90, 70]);
+    expect(sent.flat().map((r) => r.content.parts[0].text)).toEqual(manyTexts);
   });
 
   it.each([429, 503])("tries again after a %i", async (status) => {
@@ -95,18 +118,82 @@ describe("embeddingService.createEmbeddings", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("gives up after a limited number of tries", async () => {
-    mockFetch.mockImplementation(async () => errorResponse(429));
+  it("waits as long as Gemini says, then goes on with the same batch", async () => {
+    answerWithVectors();
+    const ok = mockFetch.getMockImplementation()!;
+    mockFetch
+      .mockImplementationOnce(ok)
+      .mockImplementationOnce(async () => quotaResponse("21s"))
+      .mockImplementationOnce(async () => quotaResponse("5.5s"));
 
     const result = embeddingService.createEmbeddings(
-      ["Hello"],
+      manyTexts,
       "RETRIEVAL_DOCUMENT",
     );
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(6_500);
+
+    expect(await result).toHaveLength(250);
+    const firstTexts = mockFetch.mock.calls.map(
+      (_, i) => sentRequests(i)[0].content.parts[0].text,
+    );
+    expect(firstTexts).toEqual([
+      "text 0",
+      "text 90",
+      "text 90",
+      "text 90",
+      "text 180",
+    ]);
+  });
+
+  it("does not wait when the limit of the day is used up", async () => {
+    mockFetch.mockImplementation(async () =>
+      quotaResponse("40s", "EmbedContentRequestsPerDayPerProject-FreeTier"),
+    );
+
+    await expect(
+      embeddingService.createEmbeddings(["Hello"], "RETRIEVAL_DOCUMENT"),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a question within seconds", "RETRIEVAL_QUERY", 5, 40_000],
+    [
+      "a document when no batch gets through",
+      "RETRIEVAL_DOCUMENT",
+      10,
+      9 * 22_000,
+    ],
+  ] as const)("gives up on %s", async (_name, task, tries, withinMs) => {
+    mockFetch.mockImplementation(async () => quotaResponse());
+
+    const result = embeddingService.createEmbeddings(["Hello"], task);
     const expectation = expect(result).rejects.toMatchObject({ status: 429 });
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(withinMs);
 
     await expectation;
-    expect(mockFetch).toHaveBeenCalledTimes(5);
+    expect(mockFetch).toHaveBeenCalledTimes(tries);
+  });
+
+  it("can be stopped between two batches", async () => {
+    answerWithVectors();
+    const beforeBatch = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("stop"));
+
+    await expect(
+      embeddingService.createEmbeddings(
+        manyTexts,
+        "RETRIEVAL_DOCUMENT",
+        beforeBatch,
+      ),
+    ).rejects.toThrow("stop");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it("does not repeat a request the API rejects", async () => {

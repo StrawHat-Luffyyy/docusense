@@ -281,7 +281,7 @@ flowchart LR
     Worker --> Step1["1. Download from S3"]
     Step1 --> Step2["2. File → Text<br/>(separate process with limits)"]
     Step2 --> Step3["3. Text → Chunks<br/>(page-tracked)"]
-    Step3 --> Step4["4. Chunks → Embeddings<br/>(Gemini batch)"]
+    Step3 --> Step4["4. Chunks → Embeddings<br/>(Gemini, batches of 90)"]
     Step4 --> Step5["5. Upsert to Pinecone<br/>(batches of 100)"]
     Step5 --> Step6["6. Update status → INDEXED"]
 
@@ -322,7 +322,7 @@ flowchart LR
 
 1. **Free tier**: No billing setup needed for portfolio-scale usage
 2. **Single provider**: Same vendor for embeddings + chat reduces semantic mismatch
-3. **Batch embeddings**: `batchEmbedContents` API embeds all chunks in one call
+3. **Batch embeddings**: `batchEmbedContents` embeds 90 chunks per call. The free tier allows 100 per minute, so a long document waits for the limit and goes on (about a minute per 90 chunks), and 10 per minute stay free for questions
 4. **Streaming**: Native `generateContentStream` for real-time SSE delivery
 
 ### Why 1000-char chunks with 200 overlap?
