@@ -267,6 +267,39 @@ describe.skipIf(!settings)("when processing goes wrong", () => {
     });
   }, 60_000);
 
+  it("offers a retry for documents whose job was lost, and only for them", async () => {
+    const admin = newAdmin();
+    await stack.worker.program.kill();
+    // Its job disappears with the data of Redis
+    const lost = await admin.upload("a.txt", FILE_TYPES.txt, TEXT);
+    await admin.process(lost);
+    await stack.redis.flushdb();
+    // The API stopped after claiming it: the file is still where it arrived
+    const unmoved = await admin.upload("b.txt", FILE_TYPES.txt, TEXT);
+    await stack.sql.query(
+      `UPDATE "Document" SET status = 'PROCESSING', "storageKey" = replace("storageKey", 'uploads/', '') WHERE id = $1`,
+      [unmoved],
+    );
+    // Only waits for a worker
+    const waiting = await admin.upload("c.txt", FILE_TYPES.txt, TEXT);
+    await admin.process(waiting);
+    await stack.sql.query(
+      `UPDATE "Document" SET "updatedAt" = now() - interval '11 minutes' WHERE id = ANY($1)`,
+      [[lost, unmoved, waiting]],
+    );
+
+    await admin.waitForStatus(lost, "FAILED", 10_000);
+    await admin.waitForStatus(unmoved, "FAILED", 10_000);
+    expect((await admin.document(waiting)).status).toBe("PROCESSING");
+    await stack.worker.start();
+    await admin.waitForStatus(waiting, "INDEXED");
+    for (const id of [lost, unmoved]) {
+      expect((await admin.process(id)).status).toBe(202);
+      await admin.waitForStatus(id, "INDEXED");
+      expect(await stored(id)).toMatchObject({ vectors: 1, files: 1 });
+    }
+  }, 90_000);
+
   it("another worker takes over the job of one that was killed", async () => {
     const admin = newAdmin();
     const id = await admin.upload("a.txt", FILE_TYPES.txt, TEXT);
