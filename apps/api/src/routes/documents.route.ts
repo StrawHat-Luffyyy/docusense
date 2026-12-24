@@ -11,6 +11,7 @@ import {
   FILE_TYPES,
   MAX_FILE_BYTES,
 } from "../services/extract.types.js";
+import { displayName } from "../services/document-file.service.js";
 import { s3Service } from "../services/s3.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
@@ -82,6 +83,7 @@ documentsRouter.post(
       >;
       const tenantId = req.tenantId!;
       const documentId = randomUUID();
+      // Only for the storage key. People see displayName().
       const sanitizedFilename = filename
         .replace(/[^a-zA-Z0-9.-]/g, "_")
         // Storage and browsers read "." and ".." as a path, not as a name
@@ -98,7 +100,7 @@ documentsRouter.post(
         db.document.create({
           data: {
             id: documentId,
-            filename: sanitizedFilename,
+            filename: displayName(filename),
             mimeType: contentType,
             sizeBytes,
             storageKey,
