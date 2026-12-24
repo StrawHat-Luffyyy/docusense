@@ -61,6 +61,6 @@ the question change that: `#slow`, `#long`, `#uncited`, `#overloaded` (503),
 | `/control/clear` | | Removes all faults |
 | `/control/state` | `{ calls? }` | Vectors per tenant, stored files, last calls to the fakes |
 | `/control/webhook` | `{ type, data }` | Sends a signed Clerk event to the API |
-| `/control/forget-organization` | `{ orgId }` | Clerk answers 404 for it |
+| `/control/forget` | `{ id }` | Clerk answers 404 for this user or organization |
 | `/control/redis`, `/control/postgres` | `{ up }` | Cuts or restores the connection |
 | `/control/worker` | `{ up }` | Kills or starts the worker |

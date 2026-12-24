@@ -125,6 +125,10 @@ export async function syncUser(
     try {
       profile = await fetchClerkProfile(userId);
     } catch (err) {
+      // A session can outlive its user by a minute: do not bring them back
+      if ((err as { status?: number })?.status === 404) {
+        throw new AppError(403, "This account no longer exists");
+      }
       logger.warn(
         { err, userId },
         "Failed to fetch user from Clerk API, using fallback",

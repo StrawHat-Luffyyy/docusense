@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -254,6 +261,41 @@ describe("switching while an answer streams", () => {
     const list = await openList(user);
     expect(await within(list).findByText("Title of b1")).toBeInTheDocument();
     expect(within(list).queryByText("Title of c1")).not.toBeInTheDocument();
+  });
+});
+
+describe("scrolling while an answer streams", () => {
+  test("follows the answer until the reader scrolls up", async () => {
+    const { user } = renderPanel();
+    await askQuestion(user, "Long?");
+    await asked[0].push({ conversationId: "c1" }, { text: "One" });
+
+    let scroller = screen.getByText("One").parentElement!;
+    while (!scroller.className.includes("overflow-y-auto")) {
+      scroller = scroller.parentElement!;
+    }
+    // jsdom has no layout, so the test supplies the sizes
+    let height = 1000;
+    Object.defineProperty(scroller, "scrollHeight", { get: () => height });
+    Object.defineProperty(scroller, "clientHeight", { value: 400 });
+    const scrollTo = (top: number) => {
+      scroller.scrollTop = top;
+      fireEvent.scroll(scroller);
+    };
+
+    await asked[0].push({ text: " two" });
+    expect(scroller.scrollTop).toBe(1000);
+    scrollTo(600); // where a browser really stops
+
+    scrollTo(200);
+    height = 1200;
+    await asked[0].push({ text: " three" });
+    expect(scroller.scrollTop).toBe(200);
+
+    scrollTo(800);
+    height = 1400;
+    await asked[0].push({ text: " four" });
+    expect(scroller.scrollTop).toBe(1400);
   });
 });
 

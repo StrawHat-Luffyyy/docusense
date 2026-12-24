@@ -47,8 +47,8 @@ stack.fakes.control = async (path, body) => {
       const res = await stack.sendWebhook(body.type, body.data);
       return { status: res.status, body: await res.json() };
     }
-    case "/control/forget-organization":
-      return stack.fakes.forgetOrganization(body.orgId);
+    case "/control/forget":
+      return stack.fakes.forget(body.id);
     case "/control/redis":
     case "/control/postgres": {
       const proxy =

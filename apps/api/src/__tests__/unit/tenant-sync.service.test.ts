@@ -179,6 +179,16 @@ describe("syncOrganization", () => {
     expect(fake.rows("organization")).toHaveLength(1);
   });
 
+  it("does not bring back a user that Clerk deleted", async () => {
+    mocks.getUser.mockRejectedValue(
+      Object.assign(new Error("not found"), { status: 404 }),
+    );
+    await expect(tenantSyncService.syncUser("user_gone")).rejects.toMatchObject(
+      { statusCode: 403 },
+    );
+    expect(fake.rows("user")).toHaveLength(0);
+  });
+
   it("does not bring back an organization that Clerk deleted", async () => {
     mocks.getOrganization.mockRejectedValue(
       Object.assign(new Error("not found"), { status: 404 }),
