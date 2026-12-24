@@ -1,0 +1,32 @@
+[
+  {
+    "question": "What is the chunk size, and how much do chunks overlap?",
+    "answer": "Based on the provided documents, the settings for chunking are:\n\n- Chunk size: 1,000 characters [1]\n- Overlap: 200 characters, within a page [1]",
+    "citations": [
+      { "pageNumber": 5, "chunkIndex": 7, "score": 0.718 },
+      { "pageNumber": 5, "chunkIndex": 8, "score": 0.672 },
+      { "pageNumber": 3, "chunkIndex": 2, "score": 0.658 }
+    ],
+    "metadata": { "retrievalTimeMs": 1558, "generationTimeMs": 555 }
+  },
+  {
+    "question": "How long does an upload link work?",
+    "answer": "An upload link works for 10 minutes [1].",
+    "citations": [
+      { "pageNumber": 3, "chunkIndex": 3, "score": 0.638 },
+      { "pageNumber": 12, "chunkIndex": 18, "score": 0.623 },
+      { "pageNumber": 12, "chunkIndex": 17, "score": 0.614 }
+    ],
+    "metadata": { "retrievalTimeMs": 1572, "generationTimeMs": 1838 }
+  },
+  {
+    "question": "How much does DocuSense cost?",
+    "answer": "I cannot answer this based on the provided documents.",
+    "citations": [
+      { "pageNumber": 1, "chunkIndex": 0, "score": 0.676 },
+      { "pageNumber": 12, "chunkIndex": 17, "score": 0.625 },
+      { "pageNumber": 4, "chunkIndex": 6, "score": 0.621 }
+    ],
+    "metadata": { "retrievalTimeMs": 1561, "generationTimeMs": 3066 }
+  }
+]

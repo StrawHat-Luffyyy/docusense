@@ -41,6 +41,7 @@ test.each([
   "/sso-callback",
   "/shared/abc123",
   "/api/public/documents/abc123",
+  "/demo/rag-architecture.pdf",
 ])("%s is public", async (path) => {
   expect(await isProtected(path)).toBe(false);
 });

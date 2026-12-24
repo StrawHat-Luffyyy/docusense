@@ -8,6 +8,8 @@ const isPublicRoute = createRouteMatcher([
   "/forgot-password",
   "/sso-callback",
   "/shared/(.*)",
+  // The document that the landing page cites
+  "/demo/(.*)",
   // Forwarded to the API, which checks the token itself
   "/api/(.*)",
   "/robots.txt",
