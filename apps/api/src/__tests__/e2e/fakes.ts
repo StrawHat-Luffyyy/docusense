@@ -237,9 +237,10 @@ export class Fakes {
     }
   }
 
-  /** Clerk answers 404 for this organization from now on. */
-  forgetOrganization(orgId: string) {
-    this.organizations.delete(orgId);
+  /** Clerk answers 404 for this user or organization from now on. */
+  forget(id: string) {
+    this.users.delete(id);
+    this.organizations.delete(id);
   }
 
   /** A session token as Clerk issues them (version 2). */

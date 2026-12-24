@@ -509,6 +509,16 @@ describe("POST /api/chat", () => {
       ]);
     });
 
+    it("saves text without the characters PostgreSQL refuses", async () => {
+      modelAnswers("The \0limit");
+      await ask({ message: "What is\0 the limit?" });
+      expect(savedMessages()).toEqual([
+        ["USER", "What is the limit?"],
+        ["ASSISTANT", "The limit"],
+      ]);
+      expect((await ask({ message: "\0 \0" })).status).toBe(400);
+    });
+
     it("still finishes the answer when it cannot be saved", async () => {
       const transaction = vi
         .spyOn(db, "$transaction")

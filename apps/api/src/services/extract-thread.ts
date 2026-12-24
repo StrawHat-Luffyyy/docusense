@@ -31,8 +31,12 @@ export function readInThread<Result extends object, Reason extends string>(
   return new Promise((resolve) => {
     // A .ts file in development and tests, a .js file once built
     const path = `./${name}${extname(import.meta.url)}`;
+    // Small Buffers share memory with other files, maybe of another tenant, and
+    // the thread would get all of it. So it gets a copy of this file alone.
+    const file = new Uint8Array(workerData.file);
     const thread = new Worker(new URL(path, import.meta.url), {
-      workerData,
+      workerData: { ...workerData, file },
+      transferList: [file.buffer],
       resourceLimits: { maxOldGenerationSizeMb: heapMb },
     });
     const stop = (detail: string) => {

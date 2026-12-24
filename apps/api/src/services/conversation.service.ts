@@ -1,6 +1,7 @@
 import { db } from "../config/database.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { withoutNul } from "../middleware/validate.js";
 import type { Citation } from "../types/citation.js";
 
 /** A chat belongs to one user within one organization. Every query uses both. */
@@ -149,9 +150,7 @@ export const conversationService = {
     },
   ): Promise<void> {
     const { conversationId, documentIds, question, answer } = exchange;
-    // The pair stays together and in order, even if two tabs ask at once
-    const answeredAt = new Date();
-    const askedAt = new Date(answeredAt.getTime() - 1);
+    let answeredAt = new Date();
 
     await db.$transaction(async (tx) => {
       if (exchange.isNew) {
@@ -169,6 +168,16 @@ export const conversationService = {
           data: { documentIds, updatedAt: answeredAt },
         });
         if (count === 0) throw notFound();
+        // Messages are ordered by time. The update above makes other answers
+        // to this chat wait, so every pair gets later times than the last one,
+        // even if two tabs ask at once.
+        const last = await tx.message.findFirst({
+          where: { conversationId },
+          orderBy: { createdAt: "desc" },
+          select: { createdAt: true },
+        });
+        const earliest = (last?.createdAt.getTime() ?? 0) + 2;
+        answeredAt = new Date(Math.max(answeredAt.getTime(), earliest));
       }
       await tx.message.createMany({
         data: [
@@ -176,12 +185,12 @@ export const conversationService = {
             conversationId,
             role: "USER",
             content: question,
-            createdAt: askedAt,
+            createdAt: new Date(answeredAt.getTime() - 1),
           },
           {
             conversationId,
             role: "ASSISTANT",
-            content: answer,
+            content: withoutNul(answer),
             citations: exchange.citations as unknown as Prisma.InputJsonValue,
             createdAt: answeredAt,
           },

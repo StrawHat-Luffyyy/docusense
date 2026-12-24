@@ -82,7 +82,10 @@ documentsRouter.post(
       >;
       const tenantId = req.tenantId!;
       const documentId = randomUUID();
-      const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, "_");
+      const sanitizedFilename = filename
+        .replace(/[^a-zA-Z0-9.-]/g, "_")
+        // Storage and browsers read "." and ".." as a path, not as a name
+        .replace(/^\.+$/, "_");
       const storageKey = `${UPLOAD_PREFIX}${tenantId}/documents/${documentId}/${sanitizedFilename}`;
 
       const uploadUrl = await s3Service.createPresignedPutUrl(
@@ -196,7 +199,13 @@ documentsRouter.post(
       let isCopied = false;
       try {
         // Only after the claim: a second request could copy a replaced file
-        if (isUpload) await s3Service.copyObject(storageKey, finalKey);
+        if (isUpload) {
+          await s3Service.copyObject(storageKey, finalKey);
+          // Now, because nothing knows this key any more after a failure below
+          await s3Service.deleteObject(storageKey).catch((err) => {
+            logger.warn({ err, documentId: id }, "Upload was not removed");
+          });
+        }
         isCopied = true;
         const isKept = await db.document.count({
           where: { id, status: "PROCESSING" },
@@ -223,11 +232,6 @@ documentsRouter.post(
           },
         });
         throw new AppError(503, "Queue unavailable", "QUEUE_UNAVAILABLE");
-      }
-      if (isUpload) {
-        await s3Service.deleteObject(storageKey).catch((err) => {
-          logger.warn({ err, documentId: id }, "Upload copy was not removed");
-        });
       }
 
       res.status(202).json({
@@ -271,8 +275,13 @@ documentsRouter.patch(
         sharingToken = null;
         sharedAt = null;
       }
-      const updatedDoc = await db.document.update({
-        where: { id: document.id },
+      const { count } = await db.document.updateMany({
+        // Otherwise a parallel request could bring a revoked link back
+        where: {
+          id: document.id,
+          sharingToken: document.sharingToken,
+          status: { not: "DELETED" },
+        },
         data: {
           isPublic,
           sharingToken,
@@ -280,16 +289,22 @@ documentsRouter.patch(
           // An older link shows only details until someone shares again
           shareIncludesFile: isPublic,
         },
-        select: {
-          id: true,
-          isPublic: true,
-          sharingToken: true,
-          shareIncludesFile: true,
-        },
       });
+      if (count === 0) {
+        throw new AppError(
+          409,
+          "This document was changed at the same moment. Please try again.",
+          "CONFLICT",
+        );
+      }
       res.json({
         message: isPublic ? "Public link generated" : "Public access revoked",
-        document: updatedDoc,
+        document: {
+          id: document.id,
+          isPublic,
+          sharingToken,
+          shareIncludesFile: isPublic,
+        },
       });
     } catch (error) {
       next(error);

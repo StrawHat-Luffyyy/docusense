@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { getAuth } from "@clerk/express";
 import { AppError } from "./errorHandler.js";
+import { rateLimiters } from "./rateLimit.middleware.js";
 import { Role } from "../generated/prisma/enums.js";
 import {
   tenantSyncService,
@@ -9,6 +10,7 @@ import {
 
 export { mapClerkRoleToRole };
 
+/** Refuses requests without a session, and users who send far too many. */
 export const requireAuth = async (
   req: Request,
   res: Response,
@@ -18,7 +20,7 @@ export const requireAuth = async (
   if (!auth.userId) {
     return next(new AppError(401, "Unauthorized: Please sign in"));
   }
-  next();
+  return rateLimiters.user(req, res, next);
 };
 
 export const injectTenantContext = async (

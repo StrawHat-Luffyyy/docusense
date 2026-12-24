@@ -23,7 +23,11 @@ const DEFAULTS: Record<string, Row> = {
     isPublic: false,
     sharingToken: null,
     sharedAt: null,
+    shareIncludesFile: false,
+    pageCount: null,
+    chunkCount: null,
     processingError: null,
+    indexedAt: null,
   },
   tenantUsage: { queryCount: 0, documentCount: 0 },
   conversation: { documentIds: [] },
@@ -98,8 +102,9 @@ export function createFakeDb() {
     return { count: gone.length };
   };
 
-  const pick = (row: Row | undefined, select?: Row) => {
+  const pick = (row: Row | undefined, select?: Row, include?: Row): any => {
     if (!row) return null;
+    if (include) return { ...row, ...pick(row, include) };
     if (!select) return { ...row };
     const out: Row = {};
     for (const [key, value] of Object.entries(select)) {
@@ -147,19 +152,35 @@ export function createFakeDb() {
           tables[name].find((r) => matches(r, where)),
           select,
         ),
-      findMany: async ({ where, select, orderBy, take }: Row = {}) =>
+      findMany: async ({ where, select, include, orderBy, take }: Row = {}) =>
         sorted(
           tables[name].filter((r) => matches(r, where)),
           orderBy,
         )
           .slice(0, take)
-          .map((r) => pick(r, select)),
+          .map((r) => pick(r, select, include)),
       createMany: async ({ data }: Row) => {
         for (const row of data) await create({ data: row });
         return { count: data.length };
       },
       count: async ({ where }: Row = {}) =>
         tables[name].filter((r) => matches(r, where)).length,
+      aggregate: async ({ where, _sum }: Row) => {
+        const rows = tables[name].filter((r) => matches(r, where));
+        const sum = (field: string) =>
+          rows.reduce((total, r) => total + (r[field] ?? 0), 0);
+        return {
+          _sum: Object.fromEntries(Object.keys(_sum).map((f) => [f, sum(f)])),
+        };
+      },
+      /** Only by one field, and only the number of rows */
+      groupBy: async ({ by: [field], where }: Row) => {
+        const rows = tables[name].filter((r) => matches(r, where));
+        return [...new Set(rows.map((r) => r[field]))].map((value) => ({
+          [field]: value,
+          _count: { _all: rows.filter((r) => r[field] === value).length },
+        }));
+      },
       updateMany: async ({ where, data }: Row) => {
         const rows = tables[name].filter((r) => matches(r, where));
         rows.forEach((r) => write(name, r, data));

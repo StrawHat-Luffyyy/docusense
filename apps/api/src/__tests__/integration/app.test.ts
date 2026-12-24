@@ -59,6 +59,17 @@ describe("createApp", () => {
     });
   });
 
+  it("does not log the body of a request it cannot read", async () => {
+    const question = "what does my contract say about ".repeat(20);
+    const res = await request(app)
+      .post("/api/chat")
+      .set("Content-Type", "application/json")
+      .send(`{"message":"${question}`);
+    expect(res.status).toBe(400);
+    expect(logged.lines.join("")).toContain("Request Error");
+    expect(logged.lines.join("")).not.toContain(question.slice(0, 100));
+  });
+
   it("answers unknown and removed routes with a JSON 404", async () => {
     for (const path of ["/nope", "/api/test-error", "/api/protected"]) {
       const res = await request(app).get(path);

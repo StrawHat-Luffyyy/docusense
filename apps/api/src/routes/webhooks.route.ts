@@ -11,6 +11,12 @@ import { deleteTenant } from "../services/tenant-cleanup.service.js";
 
 export const webhookRouter = express.Router();
 
+/** Prisma ignores undefined in a filter, so a missing id would match every row. */
+function requireId(id: unknown): string {
+  if (typeof id !== "string" || !id) throw new Error("Event without an id");
+  return id;
+}
+
 /**
  * Applies a Clerk event. Events can arrive twice or out of order, so users and
  * organizations are never created here: a late "created" would bring back a
@@ -20,9 +26,11 @@ async function handleClerkEvent(type: string, data: any): Promise<void> {
   switch (type) {
     case "user.created":
     case "user.updated": {
-      const user = await db.user.findUnique({ where: { id: data.id } });
+      const user = await db.user.findUnique({
+        where: { id: requireId(data.id) },
+      });
       if (!user) return;
-      await tenantSyncService.syncUser(data.id, {
+      await tenantSyncService.syncUser(user.id, {
         profile: {
           email: primaryVerifiedEmail(
             data.primary_email_address_id,
@@ -42,19 +50,19 @@ async function handleClerkEvent(type: string, data: any): Promise<void> {
     }
     case "user.deleted":
       // Cascades to memberships and conversations
-      await db.user.deleteMany({ where: { id: data.id } });
+      await db.user.deleteMany({ where: { id: requireId(data.id) } });
       return;
 
     case "organization.created":
     case "organization.updated":
-      await tenantSyncService.updateOrganization(data.id, {
+      await tenantSyncService.updateOrganization(requireId(data.id), {
         name: data.name,
         slug: data.slug,
         imageUrl: data.image_url,
       });
       return;
     case "organization.deleted":
-      await deleteTenant(data.id);
+      await deleteTenant(requireId(data.id));
       return;
 
     case "organizationMembership.created":
@@ -76,8 +84,8 @@ async function handleClerkEvent(type: string, data: any): Promise<void> {
     case "organizationMembership.deleted":
       await db.organizationMember.deleteMany({
         where: {
-          userId: data.public_user_data.user_id,
-          organization: { clerkOrgId: data.organization.id },
+          userId: requireId(data.public_user_data.user_id),
+          organization: { clerkOrgId: requireId(data.organization.id) },
         },
       });
       return;

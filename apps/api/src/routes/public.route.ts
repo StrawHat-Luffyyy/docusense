@@ -6,6 +6,10 @@ import { getFileAccess, hasFile } from "../services/document-file.service.js";
 
 export const publicRouter = express.Router();
 
+/** Never matches for a value that is no token. PostgreSQL refuses some of them. */
+const tokenOf = (req: Request): string =>
+  /^[\w-]{1,128}$/.exec(String(req.params.token))?.[0] ?? "";
+
 /**
  * Fetch a publicly shared document via its token
  */
@@ -15,13 +19,9 @@ publicRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     res.set("Cache-Control", "no-store");
     try {
-      const { token } = req.params;
-      if (!token || Array.isArray(token)) {
-        return res.status(400).json({ error: "Invalid token" });
-      }
       const document = await db.document.findUnique({
         where: {
-          sharingToken: token,
+          sharingToken: tokenOf(req),
           isPublic: true,
           status: { not: "DELETED" },
         },
@@ -76,7 +76,7 @@ publicRouter.get(
     try {
       const document = await db.document.findUnique({
         where: {
-          sharingToken: req.params.token as string,
+          sharingToken: tokenOf(req),
           isPublic: true,
           shareIncludesFile: true,
         },
