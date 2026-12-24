@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import DashboardPage from "@/app/(dashboard)/dashboard/page";
+import DashboardPage from "@/app/(app)/(dashboard)/dashboard/page";
 import { emptyAnalytics, fakeApi, makeDocument } from "@/test/fakeApi";
 import type { DocumentItem } from "@/lib/types";
 

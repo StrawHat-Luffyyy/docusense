@@ -44,6 +44,7 @@ export function PageSheet({
         height={1587}
         sizes={sizes}
         priority={priority}
+        fetchPriority={priority ? "high" : undefined}
         className="block h-auto w-full"
       />
       {marks.map(([left, top, width, height], index) => (

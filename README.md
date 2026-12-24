@@ -26,9 +26,9 @@ Organizations deal with growing volumes of documents — policies, guides, repor
 
 ## 🎥 Demo
 
-Below is a demonstration of the DocuSense chat interface showcasing source citation popovers and the multi-tenant document library in a dark theme:
+An answer with its sources, and the cited page of the document open beside it:
 
-![DocuSense Chat Interface Demo](docs/assets/docusense_chat_interface.png)
+![An answer in DocuSense next to the cited page of the PDF](apps/web/public/product-light.webp)
 
 ---
 

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Schibsted_Grotesk } from "next/font/google";
-import { Providers } from "@/components/providers";
+import { ThemeProvider } from "@/components/ThemeProvider";
 import "./globals.css";
 
 const schibsted = Schibsted_Grotesk({
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
   title: "DocuSense: answers that show their page",
   description:
     "Ask questions about your PDF, Word and text files. Every answer links to the page it came from.",
+  // The picture is app/opengraph-image.png
+  twitter: { card: "summary_large_image" },
 };
 
 export default function RootLayout({
@@ -34,7 +36,7 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body>
-        <Providers>{children}</Providers>
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

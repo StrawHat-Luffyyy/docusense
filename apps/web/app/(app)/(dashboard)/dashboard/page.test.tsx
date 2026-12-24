@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import DashboardPage from "@/app/(dashboard)/dashboard/page";
+import DashboardPage from "@/app/(app)/(dashboard)/dashboard/page";
 import { emptyAnalytics, fakeApi, makeDocument } from "@/test/fakeApi";
 
 const auth = vi.hoisted(() => ({ orgId: "org_a", orgRole: "org:admin" }));

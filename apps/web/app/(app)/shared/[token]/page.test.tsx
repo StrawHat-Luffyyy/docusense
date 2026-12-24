@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import SharedDocumentPage from "@/app/shared/[token]/page";
+import SharedDocumentPage from "@/app/(app)/shared/[token]/page";
 
 vi.mock("next/navigation", () => ({ useParams: () => ({ token: "abc" }) }));
 

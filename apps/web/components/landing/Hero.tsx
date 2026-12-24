@@ -44,10 +44,10 @@ export function Hero() {
             sweep
             priority
             alt="Page 3 of the document, with the cited sentence marked"
-            sizes="(min-width: 1024px) 34rem, 100vw"
+            sizes="(min-width: 640px) 32rem, 85vw"
             className="absolute right-0 top-0 w-[92%] lg:top-10"
           />
-          <div className="absolute bottom-6 left-0 w-[82%] lg:bottom-8 max-w-sm border border-input bg-card p-4 sm:p-5">
+          <div className="absolute bottom-6 left-0 w-[82%] max-w-sm lg:bottom-8 border border-input bg-card p-4 sm:p-5">
             <p className="text-sm text-muted-foreground">
               {UPLOAD_LINK.question}
             </p>
