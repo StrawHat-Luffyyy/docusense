@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   enqueue: vi.fn(),
+  findQueued: vi.fn(),
   deleteDocumentVectors: vi.fn(),
   s3: {
     createPresignedPutUrl: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("../../config/redis.js", () => ({
 }));
 vi.mock("../../queues/ingestion.queue.js", () => ({
   enqueueDocumentProcessing: mocks.enqueue,
+  findQueuedDocumentIds: mocks.findQueued,
 }));
 vi.mock("../../services/s3.service.js", () => ({ s3Service: mocks.s3 }));
 vi.mock("../../services/pinecone.service.js", () => ({
@@ -521,6 +523,71 @@ describe("delete", () => {
     mocks.s3.deleteObject.mockRejectedValue(new Error("AccessDenied"));
     expect((await remove()).status).toBe(200);
     expect(fake.rows("document")).toHaveLength(0);
+  });
+});
+
+describe("documents whose job was lost", () => {
+  const MINUTE = 60 * 1000;
+  const list = async () => {
+    const res = await request(app).get("/api/documents");
+    expect(res.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 20)); // not awaited there
+  };
+  const seedProcessing = (minutes: number) =>
+    seedDocument({
+      status: "PROCESSING",
+      createdAt: new Date(),
+      updatedAt: new Date(Date.now() - minutes * MINUTE),
+    });
+  beforeEach(() => {
+    mocks.findQueued.mockReset().mockResolvedValue(new Set());
+    mocks.s3.getObjectSize.mockResolvedValue(1000);
+  });
+
+  it("fail after 10 minutes, so that they can be tried again", async () => {
+    seedProcessing(11);
+    const { storageKey } = storedDocument();
+    await list();
+    expect(storedDocument()).toMatchObject({
+      status: "FAILED",
+      processingError: "Processing was interrupted. Please try again.",
+      storageKey,
+    });
+    const retry = await request(app).post(`/api/documents/${DOC}/process`);
+    expect(retry.status).toBe(202);
+  });
+
+  it("point to the upload again when the file was never moved", async () => {
+    seedProcessing(11);
+    const { storageKey } = storedDocument();
+    mocks.s3.getObjectSize.mockImplementation(async (key: string) =>
+      key.startsWith("uploads/") ? 1000 : null,
+    );
+    await list();
+    expect(storedDocument()).toMatchObject({
+      status: "FAILED",
+      storageKey: `uploads/${storageKey}`,
+    });
+  });
+
+  it("are left alone while a job exists, and not looked up again soon", async () => {
+    seedProcessing(11);
+    mocks.findQueued.mockResolvedValue(new Set([DOC]));
+    await list();
+    await list();
+    expect(storedDocument().status).toBe("PROCESSING");
+    expect(mocks.findQueued).toHaveBeenCalledTimes(1);
+  });
+
+  it("are left alone when they are new or the queue is away", async () => {
+    seedProcessing(9);
+    await list();
+    expect(mocks.findQueued).not.toHaveBeenCalled();
+
+    storedDocument().updatedAt = new Date(Date.now() - 11 * MINUTE);
+    mocks.findQueued.mockRejectedValue(new Error("Redis is away"));
+    await list();
+    expect(storedDocument().status).toBe("PROCESSING");
   });
 });
 

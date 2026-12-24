@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mockAdd = vi.fn();
+const mockGetJobs = vi.fn();
 const mockQueue = vi.fn();
 vi.mock("bullmq", () => ({
   Queue: class {
     add = mockAdd;
+    getJobs = mockGetJobs;
     on() {}
     constructor(...args: unknown[]) {
       mockQueue(...args);
@@ -15,7 +17,7 @@ vi.mock("../../config/redis.js", () => ({
   getRedisConnectionOptions: () => ({ host: "localhost" }),
 }));
 
-const { enqueueDocumentProcessing } =
+const { enqueueDocumentProcessing, findQueuedDocumentIds } =
   await import("../../queues/ingestion.queue.js");
 
 const payload = { documentId: "d", tenantId: "t", storageKey: "k" };
@@ -52,5 +54,12 @@ describe("enqueueDocumentProcessing", () => {
     expect(mockQueue.mock.calls[0][1].connection).toMatchObject({
       enableOfflineQueue: false,
     });
+  });
+});
+
+describe("findQueuedDocumentIds", () => {
+  it("survives a job that is gone when it is read", async () => {
+    mockGetJobs.mockResolvedValue([{ data: payload }, undefined]);
+    expect(await findQueuedDocumentIds()).toEqual(new Set(["d"]));
   });
 });

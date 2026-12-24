@@ -10,8 +10,10 @@ import {
   FILE_MISSING_MESSAGE,
   FILE_TYPES,
   MAX_FILE_BYTES,
+  UPLOAD_PREFIX,
 } from "../services/extract.types.js";
 import { displayName } from "../services/document-file.service.js";
+import { failLostDocuments } from "../services/lost-documents.service.js";
 import { s3Service } from "../services/s3.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
@@ -24,13 +26,6 @@ import { AppError } from "../middleware/errorHandler.js";
 import { logger } from "../utils/logger.js";
 
 export const documentsRouter = express.Router();
-
-/**
- * Browsers upload to a key under this prefix. The upload link keeps working for
- * 10 minutes, so the file is copied out of its reach before it is read.
- * Whatever is still here after that can be expired by a rule on the bucket.
- */
-const UPLOAD_PREFIX = "uploads/";
 
 const uploadInitSchema = z.object({
   filename: z
@@ -327,6 +322,8 @@ documentsRouter.get(
     try {
       const tenantId = req.tenantId!;
       await removeAbandonedUploads(tenantId);
+      // Not awaited: it asks the queue, which can be slow or away
+      void failLostDocuments(tenantId);
 
       const documents = await db.document.findMany({
         where: { organizationId: tenantId, status: { not: "DELETED" } },
