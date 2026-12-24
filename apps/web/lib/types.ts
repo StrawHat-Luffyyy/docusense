@@ -37,8 +37,15 @@ export interface AnalyticsData {
     statusBreakdown: Partial<Record<DocumentStatus, number>>;
   };
   usage: {
+    /** Questions of everybody in the workspace this month */
     queryCount: number;
     queryLimit: number;
+    /** Questions of this person this month, in all workspaces */
+    userQueryCount: number;
+    userQueryLimit: number;
+    /** Documents started this month */
+    processedCount: number;
+    documentLimit: number;
   };
   activityFeed: ActivityItem[];
 }

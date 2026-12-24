@@ -23,8 +23,6 @@ vi.mock("../../utils/logger.js", async () => {
 
 const mocks = vi.hoisted(() => ({
   getAuth: vi.fn(),
-  executeRaw: vi.fn(),
-  usageUpdateMany: vi.fn(),
   chunkFindMany: vi.fn(),
   namespace: vi.fn(),
   query: vi.fn(),
@@ -50,8 +48,6 @@ vi.mock("../../config/database.js", async () => {
   return {
     db: {
       ...fake.db,
-      $executeRaw: mocks.executeRaw,
-      tenantUsage: { updateMany: mocks.usageUpdateMany },
       documentChunk: { findMany: mocks.chunkFindMany },
     },
     fake,
@@ -123,6 +119,14 @@ const chats = () => fake.rows("conversation");
 const savedMessages = () =>
   fake.rows("message").map(({ role, content }: any) => [role, content]);
 
+/** Counted for the person and for the workspace */
+const questionsUsed = () =>
+  ["userUsage", "tenantUsage"].map((t) => fake.rows(t)[0]?.queryCount ?? 0);
+const useUpWorkspace = () =>
+  fake.seed("tenantUsage", { tenantId: "tenant-of-org-1", queryCount: 100 });
+const useUpPerson = () =>
+  fake.seed("userUsage", { userId: "user-1", queryCount: 100 });
+
 const parseEvents = (text: string) =>
   text
     .split("\n\n")
@@ -138,8 +142,6 @@ describe("POST /api/chat", () => {
     rewrite.mockReset().mockResolvedValue({ text: "Rewritten?" } as any);
     logged.lines.length = 0;
     mocks.getAuth.mockReturnValue({ userId: "user-1", orgId: "org-1" });
-    mocks.executeRaw.mockResolvedValue(1);
-    mocks.usageUpdateMany.mockResolvedValue({ count: 1 });
     mocks.namespace.mockReturnValue({ query: mocks.query });
     mocks.query.mockResolvedValue({
       matches: [
@@ -183,7 +185,7 @@ describe("POST /api/chat", () => {
       embeddingModel: aiConfig.embeddingModel,
     });
     expect(events.slice(5)).toEqual(["[DONE]"]);
-    expect(mocks.usageUpdateMany).not.toHaveBeenCalled();
+    expect(questionsUsed()).toEqual([1, 1]);
   });
 
   it("numbers sources like the citations when a chunk is missing in the database", async () => {
@@ -307,23 +309,29 @@ describe("POST /api/chat", () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toEqual(expect.any(String));
-      expect(mocks.executeRaw).not.toHaveBeenCalled();
+      expect(questionsUsed()).toEqual([0, 0]);
     });
   });
 
   describe("limits", () => {
-    it("answers 429 QUERY_LIMIT when the month is used up", async () => {
-      mocks.executeRaw.mockResolvedValue(0);
+    it.each([
+      ["QUERY_LIMIT", "Your workspace has used all 100", useUpWorkspace],
+      ["USER_QUERY_LIMIT", "You have used all 100", useUpPerson],
+    ])("answers 429 %s when the month is used up", async (code, text, use) => {
+      use();
 
       const res = await ask();
 
       expect(res.status).toBe(429);
-      expect(res.body.code).toBe("QUERY_LIMIT");
+      expect(res.body.code).toBe(code);
+      expect(res.body.error).toContain(text);
       expect(embedContent).not.toHaveBeenCalled();
     });
 
     it("answers 503 when the usage could not be checked", async () => {
-      mocks.executeRaw.mockRejectedValue(new Error("db-host.internal down"));
+      vi.spyOn(db, "$transaction").mockRejectedValueOnce(
+        new Error("db-host.internal down"),
+      );
 
       const res = await ask();
 
@@ -358,7 +366,7 @@ describe("POST /api/chat", () => {
         code: "AI_OVERLOADED",
       });
       expect(res.text).not.toContain("secret detail");
-      expect(mocks.usageUpdateMany).toHaveBeenCalledTimes(1);
+      expect(questionsUsed()).toEqual([0, 0]);
     });
 
     it("refunds when the search fails", async () => {
@@ -369,7 +377,7 @@ describe("POST /api/chat", () => {
       expect(res.status).toBe(500);
       expect(res.body.code).toBe("CHAT_FAILED");
       expect(res.text).not.toContain("pinecone");
-      expect(mocks.usageUpdateMany).toHaveBeenCalledTimes(1);
+      expect(questionsUsed()).toEqual([0, 0]);
     });
 
     it("ends a broken stream with an error event, no [DONE] and no refund", async () => {
@@ -382,7 +390,7 @@ describe("POST /api/chat", () => {
         { text: "The limit " },
         { error: expect.any(String), code: "AI_OVERLOADED" },
       ]);
-      expect(mocks.usageUpdateMany).not.toHaveBeenCalled();
+      expect(questionsUsed()).toEqual([1, 1]);
     });
 
     it("reports and refunds an empty answer", async () => {
@@ -392,7 +400,7 @@ describe("POST /api/chat", () => {
 
       expect(res.status).toBe(502);
       expect(res.body.code).toBe("NO_ANSWER");
-      expect(mocks.usageUpdateMany).toHaveBeenCalledTimes(1);
+      expect(questionsUsed()).toEqual([0, 0]);
     });
   });
 
@@ -436,7 +444,7 @@ describe("POST /api/chat", () => {
 
       expect(pieces).toBeLessThan(100);
       expect(generate.mock.calls[0][0].config?.abortSignal?.aborted).toBe(true);
-      expect(mocks.usageUpdateMany).not.toHaveBeenCalled();
+      expect(questionsUsed()).toEqual([1, 1]);
 
       // What the reader got to see is kept, with its sources
       await vi.waitFor(() => expect(chats()).toHaveLength(1));
@@ -492,7 +500,7 @@ describe("POST /api/chat", () => {
       ["the model refuses", () => generate.mockRejectedValue(new Error("x"))],
       ["the search fails", () => mocks.query.mockRejectedValue(new Error("x"))],
       ["the answer is empty", () => modelAnswers("")],
-      ["the limit is reached", () => mocks.executeRaw.mockResolvedValue(0)],
+      ["the limit is reached", useUpWorkspace],
     ])("leaves no empty chat behind when %s", async (_name, fail) => {
       fail();
       expect((await ask()).status).toBeGreaterThanOrEqual(429);
@@ -522,13 +530,14 @@ describe("POST /api/chat", () => {
     it("still finishes the answer when it cannot be saved", async () => {
       const transaction = vi
         .spyOn(db, "$transaction")
-        .mockRejectedValue(new Error("db down"));
+        .mockRejectedValue(new Error("db down"))
+        .mockImplementationOnce(fake.db.$transaction);
       try {
         const events = parseEvents((await ask()).text);
         expect(events.at(-1)).toBe("[DONE]");
         expect(JSON.stringify(events)).not.toContain("db down");
         expect(logged.lines.join("")).toContain("Failed to save chat");
-        expect(mocks.usageUpdateMany).not.toHaveBeenCalled();
+        expect(questionsUsed()).toEqual([1, 1]);
       } finally {
         transaction.mockRestore();
       }
@@ -697,7 +706,7 @@ describe("POST /api/chat", () => {
           error: "Conversation not found",
           code: "NOT_FOUND",
         });
-        expect(mocks.executeRaw).not.toHaveBeenCalled();
+        expect(questionsUsed()).toEqual([0, 0]);
         expect(rewrite).not.toHaveBeenCalled();
         expect(embedContent).not.toHaveBeenCalled();
         expect(fake.rows("message")).toHaveLength(over ? 2 : 0);
@@ -798,7 +807,7 @@ describe("POST /api/chat", () => {
       expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
       expect(bodies[0].code).toBe("SCOPE_UNAVAILABLE");
       expect(mocks.query).not.toHaveBeenCalled();
-      expect(mocks.executeRaw).not.toHaveBeenCalled();
+      expect(questionsUsed()).toEqual([0, 0]);
     });
 
     it("mentions the scope when nothing matches in it", async () => {

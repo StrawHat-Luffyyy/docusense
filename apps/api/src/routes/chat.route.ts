@@ -104,9 +104,9 @@ chatRouter.post(
       return;
     }
 
-    let isAllowed: boolean;
+    let reached: Awaited<ReturnType<typeof usageService.useQuestion>>;
     try {
-      isAllowed = await usageService.checkAndIncrementQuery(tenantId);
+      reached = await usageService.useQuestion(tenantId, owner.userId);
     } catch (error) {
       logger.error({ err: error, tenantId }, "Failed to check usage limits");
       res.status(503).json({
@@ -115,7 +115,14 @@ chatRouter.post(
       });
       return;
     }
-    if (!isAllowed) {
+    if (reached === "USER") {
+      res.status(429).json({
+        error: `You have used all ${usageService.USER_QUERY_LIMIT} of your questions for this month. They count across all your workspaces.`,
+        code: "USER_QUERY_LIMIT",
+      });
+      return;
+    }
+    if (reached === "WORKSPACE") {
       res.status(429).json({
         error: `Your workspace has used all ${usageService.QUERY_LIMIT} questions for this month.`,
         code: "QUERY_LIMIT",
@@ -225,9 +232,11 @@ chatRouter.post(
 
     logger.error({ err: failure, tenantId }, "Chat failed");
     if (!answer) {
-      await usageService.refundQuery(tenantId).catch((err: unknown) => {
-        logger.error({ err, tenantId }, "Failed to refund a query");
-      });
+      await usageService
+        .refundQuestion(tenantId, owner.userId)
+        .catch((err: unknown) => {
+          logger.error({ err, tenantId }, "Failed to refund a question");
+        });
     }
 
     const { status, ...errorBody } = describeError(failure);

@@ -309,6 +309,7 @@ flowchart LR
 | **File Validation**  | PDF, .docx and .txt up to 50 MB. The content must match the type, and is read in a thread with time and memory limits |
 | **Tenant Isolation** | Namespace-level vector isolation + row-level DB filtering                                                             |
 | **Rate Limiting**    | Redis sliding-window limits per tenant and per user, and per IP address on public routes                              |
+| **Monthly Limits**   | 100 questions per workspace, 100 per person across all workspaces, 50 documents per workspace                         |
 | **Input Validation** | Zod schemas for request bodies and the API's environment variables                                                    |
 | **Error Handling**   | Structured error responses, no stack traces in production                                                             |
 | **Correlation IDs**  | `X-Correlation-ID` header for tracing API requests                                                                    |

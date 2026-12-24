@@ -412,6 +412,25 @@ test("waits as long as the server asks after a 429", async () => {
   expect(inits).toHaveLength(1);
 });
 
+test("says so at once when the monthly document limit is reached", async () => {
+  await openDialog();
+  let calls = 0;
+  routes["POST /api/documents/upload/init"] = () => {
+    calls++;
+    return {
+      status: 429,
+      data: { error: "All 50 documents are used", code: "DOCUMENT_LIMIT" },
+    };
+  };
+  fireEvent.change(screen.getByLabelText("Files to upload"), {
+    target: { files: [file("a.pdf")] },
+  });
+  await waitFor(() =>
+    expect(row("a.pdf")).toHaveTextContent("All 50 documents are used"),
+  );
+  expect(calls).toBe(1);
+});
+
 describe("leaving", () => {
   test("closing the dialog keeps uploading and shows one summary", async () => {
     const { add, user } = await openDialog();

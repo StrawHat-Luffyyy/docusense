@@ -29,6 +29,10 @@ vi.mock("../../config/database.js", () => {
       },
       documentChunk: { count: async () => 7 },
       tenantUsage: { findUnique: async () => null },
+      userUsage: {
+        findUnique: async ({ where }: any) =>
+          where.userId === "u1" && { queryCount: 3, periodStart: new Date() },
+      },
     },
     withRetry: (fn: () => unknown) => fn(),
   };
@@ -56,10 +60,14 @@ describe("analytics and usage", () => {
       vectorDimensions: aiConfig.embeddingDimensions,
       chunkingStrategy: "Recursive text splitting (page-aware)",
     });
-    expect(res.body.usage).toEqual({
+    expect(res.body.usage).toMatchObject({
       queryCount: 0,
-      documentCount: 0,
       queryLimit: usageService.QUERY_LIMIT,
+      userQueryCount: 3,
+      userQueryLimit: usageService.USER_QUERY_LIMIT,
+      processedCount: 0,
+      documentLimit: usageService.DOCUMENT_LIMIT,
+      documentCount: 0,
     });
     expect(mocks.documentWheres).toHaveLength(4);
     for (const where of mocks.documentWheres) {

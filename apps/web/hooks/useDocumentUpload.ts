@@ -285,6 +285,8 @@ const getErrorCode = (error: unknown) =>
 /** Seconds the server asks us to wait, or null when it did not ask. */
 function getRetryAfter(error: unknown): number | null {
   if (!axios.isAxiosError(error) || error.response?.status !== 429) return null;
+  // Waiting does not help until next month
+  if (getErrorCode(error) === "DOCUMENT_LIMIT") return null;
   // The body has the same number as the Retry-After header, which browsers hide
   // from pages on another origin
   const { retryAfter } = (error.response.data ?? {}) as {

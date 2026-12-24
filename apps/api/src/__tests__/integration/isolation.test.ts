@@ -27,8 +27,6 @@ vi.mock("../../config/database.js", async (importOriginal) => {
   if (process.env.TEST_DATABASE_URL) return importOriginal();
   const { createFakeDb } = await import("../helpers/fakeDb.js");
   const { db } = createFakeDb();
-  // The monthly limit is one raw statement: always allow
-  db.$executeRaw = async () => 1;
   return { db, withRetry: (fn: () => unknown) => fn() };
 });
 // Not ready: the limiter uses its in-memory window

@@ -101,7 +101,13 @@ describe("conversations", () => {
       createdAt: at,
       updatedAt: at,
       messages: [
-        { id: "m1", role: "USER", content: "Q", citations: null, createdAt: at },
+        {
+          id: "m1",
+          role: "USER",
+          content: "Q",
+          citations: null,
+          createdAt: at,
+        },
         {
           id: "m2",
           role: "ASSISTANT",
@@ -207,16 +213,19 @@ describe("failures", () => {
     expect(answer().status).toBe("error");
   });
 
-  test("reaching the monthly limit offers no retry", async () => {
-    fetchMock.mockResolvedValue(
-      Response.json({ error: "Limit reached", code: "QUERY_LIMIT" }, { status: 429 }),
-    );
-    const { answer } = await ask();
-    expect(answer().error).toEqual({
-      message: "Limit reached",
-      canRetry: false,
-    });
-  });
+  test.each(["QUERY_LIMIT", "USER_QUERY_LIMIT"])(
+    "reaching the monthly limit offers no retry (%s)",
+    async (code) => {
+      fetchMock.mockResolvedValue(
+        Response.json({ error: "Limit reached", code }, { status: 429 }),
+      );
+      const { answer } = await ask();
+      expect(answer().error).toEqual({
+        message: "Limit reached",
+        canRetry: false,
+      });
+    },
+  );
 
   test("an error page that is not JSON gets a readable message", async () => {
     fetchMock.mockResolvedValue(

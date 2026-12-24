@@ -129,7 +129,10 @@ describe.skipIf(!settings)("when processing goes wrong", () => {
       await admin.process(id);
       const failed = await admin.waitForStatus(id, "FAILED", 20_000);
       expect(failed.processingError).toContain(message);
-      expect(await stored(id)).toMatchObject({ row: { chunks: 0 }, vectors: 0 });
+      expect(await stored(id)).toMatchObject({
+        row: { chunks: 0 },
+        vectors: 0,
+      });
     },
     30_000,
   );
@@ -299,6 +302,33 @@ describe.skipIf(!settings)("when processing goes wrong", () => {
       expect(await stored(id)).toMatchObject({ vectors: 1, files: 1 });
     }
   }, 90_000);
+
+  it("never starts more documents than the monthly limit, also in parallel", async () => {
+    const admin = newAdmin();
+    const ids = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        admin.upload(`${i}.txt`, FILE_TYPES.txt, TEXT),
+      ),
+    );
+    await stack.sql.query(
+      `UPDATE "TenantUsage" SET "processedCount" = 47
+       WHERE "tenantId" = (SELECT "organizationId" FROM "Document" WHERE id = $1)`,
+      [ids[0]],
+    );
+    const statuses = await Promise.all(
+      ids.map(async (id) => (await admin.process(id)).status),
+    );
+    expect(statuses.filter((status) => status === 202)).toHaveLength(3);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(5);
+
+    const refused = ids[statuses.indexOf(429)];
+    expect(await admin.document(refused)).toMatchObject({
+      status: "FAILED",
+      processingError: expect.stringContaining("all 50 documents"),
+    });
+    const { body } = await admin.call("GET", "/api/usage");
+    expect(body.usage.processedCount).toBe(50);
+  }, 60_000);
 
   it("another worker takes over the job of one that was killed", async () => {
     const admin = newAdmin();

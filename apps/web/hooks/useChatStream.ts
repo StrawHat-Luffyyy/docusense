@@ -9,7 +9,7 @@ import type {
 } from "@/lib/types";
 
 // Asking again gives the same result until something else changes
-const NOT_RETRYABLE = new Set(["QUERY_LIMIT"]);
+const NOT_RETRYABLE = new Set(["QUERY_LIMIT", "USER_QUERY_LIMIT"]);
 
 const NO_DOCUMENTS: string[] = [];
 
