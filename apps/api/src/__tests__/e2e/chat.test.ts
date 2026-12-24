@@ -15,7 +15,8 @@ describe.skipIf(!settings)("chats and usage", () => {
   let stack: Stack;
   beforeAll(async () => {
     stack = await startStack(settings!);
-  }, 120_000);
+    // The files share one database, so each waits for the ones before it
+  }, 600_000);
   afterAll(() => stack?.stop());
 
   /** A new workspace with two indexed documents */

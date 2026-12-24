@@ -10,7 +10,8 @@ describe.skipIf(!settings)("Clerk webhooks", () => {
   let stack: Stack;
   beforeAll(async () => {
     stack = await startStack(settings!);
-  }, 120_000);
+    // The files share one database, so each waits for the ones before it
+  }, 600_000);
   afterAll(() => stack?.stop());
 
   const count = async (table: string, where: string, value: string) =>
