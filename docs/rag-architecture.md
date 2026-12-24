@@ -78,7 +78,7 @@ The type stored with the document decides how the file is read (`apps/api/src/se
 | Word (.docx) | A zip with `word/document.xml`                              | No    |
 | Text (.txt)  | Valid UTF-8, or UTF-16 with a byte order mark, no NUL bytes | No    |
 
-PDF and Word files are untrusted, and a few hundred bytes can be enough to keep a parser busy for hours. Each is read in a separate thread that is stopped after 2 minutes, or when it needs too much memory: 192 MB of JavaScript heap for a PDF, 224 MB for a Word file, or 200 MB of buffers. The worker reads one file at a time, so that the API and the worker fit together into a server with 512 MB. A PDF may have at most 10,000 pages.
+PDF and Word files are untrusted, and a few hundred bytes can be enough to keep a parser busy for hours. Each is read in a process of its own (`extract-process.ts`), which gets no environment variables and so no keys. In it, a thread does the work and is stopped after 2 minutes, or when it needs too much memory: 192 MB of JavaScript heap for a PDF, 224 MB for a Word file, or 200 MB of buffers. The thread alone would not be enough, because Node ends the whole process when a thread fills its memory too fast. The worker reads one file at a time, so that the API and the worker fit together into a server with 512 MB. A PDF may have at most 10,000 pages.
 
 A Word file is a zip. The parts that hold text may unpack to at most 20 MB together. That is measured while unpacking, because a zip bomb lies about its size. Images are never unpacked and nothing is loaded from outside the file. Footnotes, headers, footers and comments are not indexed.
 

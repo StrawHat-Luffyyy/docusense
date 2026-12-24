@@ -19,10 +19,11 @@ const MEMORY_CHECK_MS = 100;
 /**
  * Reads an uploaded file in a thread of its own, and stops the thread when it
  * needs too much time or memory. Files come from strangers, and a few hundred
- * bytes can be enough to keep a parser busy for hours.
+ * bytes can be enough to keep a parser busy for hours. Only for use in the
+ * process that extract-process.ts starts, which can be lost without harm.
  *
- * `name` is a file next to this one that posts one message, the result. It is
- * returned once the thread has ended and its memory is free for the next file.
+ * `name` is a file next to this one that posts one message, the result.
+ * `file` moves to the thread if it has its memory for itself.
  */
 export function readInThread<Result extends object, Reason extends string>(
   name: string,
@@ -32,12 +33,15 @@ export function readInThread<Result extends object, Reason extends string>(
   return new Promise((resolve) => {
     // A .ts file in development and tests, a .js file once built
     const path = `./${name}${extname(import.meta.url)}`;
-    // Small Buffers share memory with other files, maybe of another tenant, and
-    // the thread would get all of it. So it gets a copy of this file alone.
-    const file = new Uint8Array(workerData.file);
+    // A thread gets all the memory behind a Buffer, not only this part of it
+    const { file: given } = workerData;
+    const file =
+      given.byteLength === given.buffer.byteLength
+        ? given
+        : new Uint8Array(given);
     const thread = new Worker(new URL(path, import.meta.url), {
       workerData: { ...workerData, file },
-      transferList: [file.buffer],
+      transferList: [file.buffer as ArrayBuffer],
       resourceLimits: { maxOldGenerationSizeMb: heapMb },
     });
     let outcome: Result | ThreadFailure<Reason> | undefined;

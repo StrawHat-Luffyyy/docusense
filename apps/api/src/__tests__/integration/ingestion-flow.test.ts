@@ -119,7 +119,8 @@ const job = (attemptsMade = 0) =>
 
 function storeFile(file: Buffer) {
   mocks.getObjectSize.mockResolvedValue(file.length);
-  mocks.getObjectBuffer.mockResolvedValue(file);
+  // A new one per download, because reading a file uses it up
+  mocks.getObjectBuffer.mockImplementation(async () => Buffer.from(file));
 }
 const storeVectors = (rows: ChunkRow[], embeddings: number[][]) =>
   rows.forEach((row, i) => state.vectors.set(row.id, embeddings[i]));

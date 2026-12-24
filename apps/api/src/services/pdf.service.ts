@@ -1,6 +1,7 @@
 import { logger } from "../utils/logger.js";
 import type { PdfFailure, PdfResult } from "./extract-pdf.thread.js";
-import { readInThread, type ThreadFailure } from "./extract-thread.js";
+import { readInProcess } from "./extract-process.js";
+import type { ThreadFailure } from "./extract-thread.js";
 
 /** 1,000 pages of text need less than 128 MB of heap */
 const PDF_LIMITS = { heapMb: 192, buffersMb: 200, timeoutMs: 120_000 };
@@ -13,7 +14,7 @@ const MAX_CHARACTERS = 10_000_000;
 export async function extractPdfPages(
   file: Buffer,
 ): Promise<{ pages: string[] } | ThreadFailure<PdfFailure>> {
-  const result = await readInThread<PdfResult, PdfFailure>(
+  const result = await readInProcess<PdfResult, PdfFailure>(
     "extract-pdf.thread",
     { file, maxPages: MAX_PAGES, maxCharacters: MAX_CHARACTERS },
     PDF_LIMITS,
