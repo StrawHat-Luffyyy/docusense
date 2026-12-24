@@ -1,9 +1,10 @@
 "use client";
 
 import { useAuth, UserButton } from "@clerk/nextjs";
-import { useAuthSync } from "../../hooks/useAuthSync";
-import { TenantSwitcher } from "../../components/layout/TenantSwitcher";
 import { Loader2 } from "lucide-react";
+import { TenantSwitcher } from "@/components/layout/TenantSwitcher";
+import { useAuthSync } from "@/hooks/useAuthSync";
+import { getErrorMessage } from "@/lib/api/errors";
 
 export default function DashboardLayout({
   children,
@@ -11,7 +12,7 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const { isLoaded, isSignedIn, orgId } = useAuth();
-  const { isSyncing } = useAuthSync();
+  const { isSyncing, syncError, retrySync } = useAuthSync();
 
   if (!isLoaded) {
     return (
@@ -27,7 +28,29 @@ export default function DashboardLayout({
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4">
         <Loader2 className="h-8 w-8 animate-spin text-zinc-500" />
-        <p className="text-sm text-zinc-500">Syncing your workspace...</p>
+        <p className="text-sm text-zinc-400">Syncing your workspace...</p>
+      </div>
+    );
+  }
+
+  if (syncError) {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen flex-col items-center justify-center gap-4 px-6 text-center"
+      >
+        <h1 className="text-lg font-semibold">
+          Couldn&apos;t open your workspace
+        </h1>
+        <p className="text-sm text-zinc-400">{getErrorMessage(syncError)}</p>
+        <button
+          type="button"
+          onClick={() => void retrySync()}
+          className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition"
+        >
+          Try again
+        </button>
+        <UserButton showName />
       </div>
     );
   }
@@ -39,24 +62,27 @@ export default function DashboardLayout({
           <h1 className="text-2xl font-bold tracking-tight">
             Welcome to DocuSense
           </h1>
-          <p className="mt-2 text-zinc-500">
+          <p className="mt-2 text-zinc-500 dark:text-zinc-400">
             Please select or create an organization to continue.
           </p>
         </div>
         <div className="w-80">
           <TenantSwitcher />
         </div>
+        <UserButton showName />
       </div>
     );
   }
 
+  // This area is dark in both themes, so its colour tokens must be too
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-zinc-950 font-sans text-zinc-300">
+    <div className="dark [color-scheme:dark] flex flex-col h-dvh overflow-hidden bg-zinc-950 font-sans text-zinc-300">
       {/* Top Header */}
-      <header className="h-14 shrink-0 border-b border-white/5 bg-zinc-950/80 backdrop-blur-md flex items-center justify-between px-6 relative z-20">
-        <div className="flex items-center gap-2">
+      <header className="h-14 shrink-0 border-b border-white/5 bg-zinc-950/80 backdrop-blur-md flex items-center justify-between gap-3 px-3 sm:px-6 relative z-20">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center">
             <svg
+              aria-hidden
               className="w-4 h-4 text-indigo-400"
               fill="none"
               stroke="currentColor"
@@ -70,22 +96,23 @@ export default function DashboardLayout({
               />
             </svg>
           </div>
-          <span className="font-bold tracking-tight text-white ml-1">
+          <span className="hidden sm:inline font-bold tracking-tight text-white ml-1">
             DocuSense
           </span>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="w-64">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <div className="w-44 sm:w-64">
             <TenantSwitcher />
           </div>
-          <div className="h-4 w-px bg-white/10 mx-2" />
+          <div className="hidden sm:block h-4 w-px bg-white/10 mx-2" />
           <UserButton
             showName
             appearance={{
               elements: {
                 userButtonBox: "flex flex-row-reverse items-center",
-                userButtonOuterIdentifier: "text-sm font-medium text-zinc-300",
+                userButtonOuterIdentifier:
+                  "hidden sm:block text-sm font-medium text-zinc-300",
                 userButtonPopoverCard: "bg-zinc-900 border border-zinc-800",
                 userButtonPopoverActionButton:
                   "hover:bg-zinc-800 text-zinc-300",

@@ -18,9 +18,9 @@ Upload documents. Ask questions. Get answers with source citations.
 
 ## 🎯 Problem Statement
 
-Organizations deal with growing volumes of PDF documents — policies, guides, reports, contracts. Finding specific information across these documents is time-consuming and error-prone.
+Organizations deal with growing volumes of documents — policies, guides, reports, contracts. Finding specific information across these documents is time-consuming and error-prone.
 
-**DocuSense** solves this by building a **Retrieval-Augmented Generation (RAG)** pipeline that lets users upload PDFs and ask natural language questions, receiving AI-generated answers grounded in their actual documents — with source citations that trace every answer back to the exact page.
+**DocuSense** solves this by building a **Retrieval-Augmented Generation (RAG)** pipeline that lets users upload PDF, Word (.docx) and text files and ask natural language questions, receiving AI-generated answers grounded in their actual documents — with source citations that trace every answer back to its document and, for PDFs, the exact page.
 
 ---
 
@@ -52,13 +52,13 @@ flowchart TB
     subgraph Storage["Data Layer"]
         PG["PostgreSQL<br/>Document Metadata + Chunks"]
         Redis["Redis / Valkey<br/>Queue + Rate Limiting"]
-        S3["AWS S3<br/>Raw PDFs"]
+        S3["AWS S3<br/>Uploaded files"]
         PC["Pinecone<br/>Vector Embeddings"]
     end
 
     subgraph AI["AI Services"]
         GeminiEmbed["Gemini Embedding<br/>gemini-embedding-001"]
-        GeminiChat["Gemini Chat<br/>gemini-2.5-flash"]
+        GeminiChat["Gemini Chat<br/>gemini-3.5-flash-lite"]
     end
 
     Browser -->|Clerk JWT| API
@@ -85,7 +85,7 @@ flowchart TB
 | --------------- | ------------------ | ---------------------------------------------------------------------------- |
 | **Framework**   | Express.js 5       | Mature ecosystem, middleware composability, team familiarity                 |
 | **ORM**         | Prisma 7           | Type-safe queries, automatic migrations, PostgreSQL adapter                  |
-| **Queue**       | BullMQ + Redis     | Reliable job processing with retries, backoff, dead-letter support           |
+| **Queue**       | BullMQ + Redis     | Reliable job processing with retries and backoff                             |
 | **Vector DB**   | Pinecone           | Managed service, namespace isolation for multi-tenancy, serverless scaling   |
 | **AI Provider** | Google Gemini      | Free tier for portfolio use, consistent embedding + chat from same provider  |
 | **Auth**        | Clerk              | Multi-tenant organizations out of the box, webhook-driven sync               |
@@ -96,19 +96,19 @@ flowchart TB
 
 ## 🛠️ Technology Stack
 
-| Layer               | Technology                                          | Version                                |
-| ------------------- | --------------------------------------------------- | -------------------------------------- |
-| **Frontend**        | Next.js, React, TypeScript, Tailwind CSS, ShadCN UI | 15.x, 19.x                             |
-| **Backend**         | Express.js, Node.js, TypeScript                     | 5.x, 20.x                              |
-| **Database**        | PostgreSQL + Prisma ORM                             | 16, 7.x                                |
-| **Vector DB**       | Pinecone (Serverless)                               | 7.x SDK                                |
-| **Queue**           | BullMQ + Redis/Valkey                               | 5.x                                    |
-| **Storage**         | AWS S3 (Presigned Uploads)                          | SDK v3                                 |
-| **AI**              | Google Gemini (Embeddings + Chat)                   | gemini-embedding-001, gemini-2.5-flash |
-| **Auth**            | Clerk (Multi-tenant)                                | 2.x                                    |
-| **CI/CD**           | GitHub Actions                                      | —                                      |
-| **Deployment**      | Vercel (frontend) + Render (backend)                | —                                      |
-| **Package Manager** | pnpm (Turborepo monorepo)                           | 11.3.0                                 |
+| Layer               | Technology                                          | Version                           |
+| ------------------- | --------------------------------------------------- | --------------------------------- |
+| **Frontend**        | Next.js, React, TypeScript, Tailwind CSS, ShadCN UI | 15.x, 19.x                        |
+| **Backend**         | Express.js, Node.js, TypeScript                     | 5.x, 24.x                         |
+| **Database**        | PostgreSQL + Prisma ORM                             | 16, 7.x                           |
+| **Vector DB**       | Pinecone (Serverless)                               | 7.x SDK                           |
+| **Queue**           | BullMQ + Redis/Valkey                               | 5.x                               |
+| **Storage**         | AWS S3 (Presigned Uploads)                          | SDK v3                            |
+| **AI**              | Google Gemini (Embeddings + Chat)                   | set by environment variables      |
+| **Auth**            | Clerk (Multi-tenant)                                | `@clerk/express`, `@clerk/nextjs` |
+| **CI/CD**           | GitHub Actions                                      | —                                 |
+| **Deployment**      | Vercel (frontend) + Render (backend)                | —                                 |
+| **Package Manager** | pnpm (Turborepo monorepo)                           | 11.3.0                            |
 
 ---
 
@@ -143,7 +143,7 @@ flowchart LR
     Service --> S3B
 ```
 
-The API and BullMQ worker run as a **collocated monolith** on a single Render Web Service to stay within free tier constraints. The `start:all` script runs both processes concurrently.
+The API and BullMQ worker run as a **collocated monolith** on a single Render Web Service to stay within free tier constraints. The `start:all` script applies pending database migrations, then runs both processes. If one of them ends, the other is stopped too, so that the host restarts the service.
 
 ---
 
@@ -182,7 +182,7 @@ flowchart TD
 
 1. **Authentication**: Clerk JWT tokens carry `orgId`. The `injectTenantContext` middleware resolves this to an internal `tenantId`.
 2. **Database**: Every Prisma query filters by `organizationId`, preventing cross-tenant data access.
-3. **Vector DB**: Pinecone namespaces provide hard isolation — queries in one namespace physically cannot return vectors from another.
+3. **Vector DB**: Pinecone namespaces provide hard isolation — a query only searches the namespace of the caller's organization. The chunk text is then read from PostgreSQL with the organization in the query, so a wrong match could not be shown either.
 
 ---
 
@@ -195,9 +195,12 @@ sequenceDiagram
     participant Gemini as Gemini Embedding
     participant PC as Pinecone
     participant PG as PostgreSQL
-    participant LLM as Gemini 2.5 Flash
+    participant LLM as Gemini Chat
 
-    User->>API: POST /api/chat { message }
+    User->>API: POST /api/chat { message, conversationId?, documentIds? }
+    opt Follow-up question
+        API->>LLM: Rewrite it so that it can be searched on its own
+    end
     API->>Gemini: Embed query (768-dim)
     Gemini-->>API: query vector
     API->>PC: query(namespace=tenantId, topK=3)
@@ -211,16 +214,17 @@ sequenceDiagram
         API-->>User: SSE data: {text}
     end
     API-->>User: SSE data: {citations}
+    API->>PG: Save question and answer
     API-->>User: SSE data: [DONE]
 ```
 
 | Component         | Configuration                                             | Rationale                                            |
 | ----------------- | --------------------------------------------------------- | ---------------------------------------------------- |
 | **Chunking**      | 1000 chars, 200 overlap, RecursiveCharacterTextSplitter   | Optimal retrieval granularity without losing context |
-| **Embeddings**    | Gemini `gemini-embedding-001`, 768 dimensions             | Consistent embedding space with the chat model       |
+| **Embeddings**    | Gemini `gemini-embedding-001`, 768 dimensions (default)   | Must match the dimension of the Pinecone index       |
 | **Retrieval**     | Cosine similarity, top-K=3                                | Focused context, avoids diluting relevance           |
 | **Prompt**        | Numbered sources, strict grounding, citation instructions | LLM references [1], [2] for traceable answers        |
-| **Page Tracking** | Form-feed splitting from pdf-parse                        | Zero-dependency page number extraction               |
+| **Page Tracking** | Text collected per page while pdf-parse reads the file    | A chunk never spans two pages                        |
 
 > 📖 Full deep-dive: [docs/rag-architecture.md](docs/rag-architecture.md)
 
@@ -275,7 +279,7 @@ flowchart LR
     Queue --> Worker["Ingestion Worker"]
 
     Worker --> Step1["1. Download from S3"]
-    Step1 --> Step2["2. PDF → Text<br/>(pdf-parse)"]
+    Step1 --> Step2["2. File → Text<br/>(separate process with limits)"]
     Step2 --> Step3["3. Text → Chunks<br/>(page-tracked)"]
     Step3 --> Step4["4. Chunks → Embeddings<br/>(Gemini batch)"]
     Step4 --> Step5["5. Upsert to Pinecone<br/>(batches of 100)"]
@@ -289,24 +293,26 @@ flowchart LR
 - **Attempts**: 3 with exponential backoff (2s, 4s, 8s)
 - **Completed jobs**: Auto-cleaned after 24 hours
 - **Failed jobs**: Retained for 7 days for debugging
-- **Document status transitions**: `PENDING → PROCESSING → INDEXED` (or `FAILED`)
+- **Document status transitions**: `PENDING → PROCESSING → INDEXED` (or `FAILED`, with the reason and a retry button)
+- **Abandoned uploads**: Removed after 24 hours
 
 ---
 
 ## 🔐 Security Considerations
 
-| Layer                | Mechanism                                                 |
-| -------------------- | --------------------------------------------------------- |
-| **Auth**             | Clerk JWT verification on every protected route           |
-| **CORS**             | Strict origin allowlist (Vercel domain + localhost)       |
-| **Headers**          | Helmet.js for security headers (CSP, HSTS, etc.)          |
-| **Uploads**          | Presigned S3 URLs — files never touch the backend server  |
-| **File Validation**  | MIME type check (PDF only) + 50MB size limit              |
-| **Tenant Isolation** | Namespace-level vector isolation + row-level DB filtering |
-| **Rate Limiting**    | Redis sliding-window rate limiter per tenant              |
-| **Input Validation** | Zod schema validation for all environment variables       |
-| **Error Handling**   | Structured error responses, no stack traces in production |
-| **Correlation IDs**  | `X-Correlation-ID` header for request tracing             |
+| Layer                | Mechanism                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Auth**             | Clerk JWT verification on every protected route. Only owners and admins can share or delete                            |
+| **CORS**             | Strict origin allowlist. Localhost only outside production                                                             |
+| **Headers**          | Helmet on the API, own headers on the web app (its CSP is report-only for now)                                         |
+| **Uploads**          | Presigned S3 URLs, signed for one type and size. The file is copied out of the link's reach before it is read          |
+| **File Validation**  | PDF, .docx and .txt up to 50 MB. The content must match the type, and is read in a process with time and memory limits |
+| **Tenant Isolation** | Namespace-level vector isolation + row-level DB filtering                                                              |
+| **Rate Limiting**    | Redis sliding-window limits per tenant and per user, and per IP address on public routes                               |
+| **Monthly Limits**   | 100 questions per workspace, 100 per person across all workspaces, 50 documents per workspace                          |
+| **Input Validation** | Zod schemas for request bodies and the API's environment variables                                                     |
+| **Error Handling**   | Structured error responses, no stack traces in production                                                              |
+| **Correlation IDs**  | `X-Correlation-ID` header for tracing API requests                                                                     |
 
 ---
 
@@ -340,7 +346,7 @@ Every AI response includes structured citations with:
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 24
 - pnpm 11+
 - Docker (for infrastructure services)
 
@@ -351,11 +357,15 @@ Every AI response includes structured citations with:
 git clone https://github.com/StrawHat-Luffyyy/docusense.git
 cd docusense
 
+# Create both settings files and fill them in
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+
 # Start all services
-docker compose up
+docker compose --env-file apps/web/.env.local up --build
 ```
 
-This starts PostgreSQL, Redis, API, Worker, and Frontend.
+This starts PostgreSQL and Redis, applies the migrations, then starts the API, worker and frontend. Clerk, S3, Gemini and Pinecone are real services and need your own keys. The bucket also needs a CORS policy, see [docs/s3-cors.json](docs/s3-cors.json).
 
 ### Manual Setup
 
@@ -365,7 +375,11 @@ pnpm install
 
 # Set up environment variables
 cp apps/api/.env.example apps/api/.env
-# Edit .env with your Clerk, AWS, Gemini, and Pinecone credentials
+cp apps/web/.env.example apps/web/.env.local
+# Edit both files with your Clerk, AWS, Gemini, and Pinecone credentials
+
+# Start PostgreSQL and Redis
+docker compose up -d postgres redis
 
 # Generate Prisma client
 pnpm --filter @docusense/api exec prisma generate
@@ -395,13 +409,23 @@ pnpm dev
    - `NEXT_PUBLIC_API_URL` → Render backend URL
    - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`
    - `CLERK_SECRET_KEY`
+   - `STORAGE_ORIGIN` (optional) → origin of the bucket, for a stricter Content-Security-Policy
 
 ### Backend (Render)
 
 1. Create a Web Service pointing to the repo
 2. Set build command: `pnpm install && pnpm --filter @docusense/api exec prisma generate && pnpm --filter @docusense/api build`
 3. Set start command: `pnpm --filter @docusense/api start:all`
-4. Configure environment variables (DATABASE_URL, REDIS_URL, all API keys)
+   This applies pending migrations at every start, so back up the database before a release that has some
+4. Configure the environment variables listed in [apps/api/.env.example](apps/api/.env.example). For a hosted database also check:
+   - `DATABASE_SSL_CA` → certificate of a private CA, or `DATABASE_SSL=no-verify` if the host has none to offer
+   - `TRUST_PROXY_HOPS` → number of proxies in front of the API, otherwise limits per IP address do not work
+
+### Services
+
+- **S3**: apply the CORS policy in [docs/s3-cors.json](docs/s3-cors.json) with your own origin, and add a lifecycle rule that expires the prefix `uploads/` after 2 days
+- **Pinecone**: the dimension of the index must equal `EMBEDDING_DIMENSIONS` (default 768)
+- **Clerk**: enable organizations, and send these events to `/api/webhooks/clerk`: `user.*`, `organization.*`, `organizationMembership.*`
 
 ---
 
@@ -409,35 +433,39 @@ pnpm dev
 
 ```bash
 # Run all tests
+pnpm test
+
+# Only the API, or only the web app
 pnpm --filter @docusense/api test
+pnpm --filter web test
 
-# Run with coverage
+# API with coverage, or in watch mode
 pnpm --filter @docusense/api test:coverage
-
-# Watch mode
 pnpm --filter @docusense/api test:watch
 ```
 
 ### Test Architecture
 
-| Type                  | Count | Scope                                     |
-| --------------------- | ----- | ----------------------------------------- |
-| **Unit Tests**        | 30+   | Chunking, Embedding, Chat, Usage services |
-| **Integration Tests** | 7+    | Ingestion pipeline, Chat → Citation flow  |
+| Type                  | Scope                                                                               |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| **Unit tests**        | Services, file reading, configuration, React components                             |
+| **Integration tests** | API routes, ingestion, chat, and every route tried by somebody without rights to it |
+| **End-to-end tests**  | The real API and worker on real PostgreSQL, Redis and S3-compatible storage         |
 
-All external services (Pinecone, Gemini, S3, Prisma) are mocked in tests. No real API keys needed to run the test suite.
+Clerk, Gemini and Pinecone are always faked, so no API keys are needed. The end-to-end tests are skipped unless local services are given, see [their README](apps/api/src/__tests__/e2e/README.md).
 
 ### RAG Evaluation
 
 ```bash
 # Run retrieval quality evaluation
-npx tsx apps/api/scripts/evaluate-rag.ts
+cd apps/api
+npx tsx scripts/evaluate-rag.ts
 
 # Custom top-K and dataset
-npx tsx apps/api/scripts/evaluate-rag.ts --topK 5 --dataset ./custom-dataset.json
+npx tsx scripts/evaluate-rag.ts --topK 5 --dataset ./custom-dataset.json
 ```
 
-Metrics: Recall@K, Precision@K, Retrieval Accuracy, Average Similarity Score.
+Metrics: Recall@K, Keyword Hit Rate, Retrieval Accuracy, Average Similarity Score.
 
 ---
 
@@ -489,7 +517,7 @@ const pdfParse = require("pdf-parse");
 
 **Investigation**: Benchmarked Gemini's embedding quality against OpenAI `text-embedding-3-small`. For document Q&A workloads with the chunk sizes we use, the retrieval quality difference was negligible.
 
-**Solution**: Chose Gemini for both embeddings (`gemini-embedding-001`, 768-dim) and chat (`gemini-2.5-flash`). Key advantage: using the same provider for both reduces semantic mismatch between the embedding space and the model's understanding.
+**Solution**: Chose Gemini for both embeddings (`gemini-embedding-001`, 768-dim) and chat (a Gemini Flash model, set by `GEMINI_CHAT_MODEL`). Key advantage: using the same provider for both reduces semantic mismatch between the embedding space and the model's understanding.
 
 **Lesson Learned**: In production, the embedding model and the LLM don't need to be from the same provider — but consistency simplifies debugging and reduces one variable when tuning retrieval quality.
 
@@ -506,7 +534,7 @@ const pdfParse = require("pdf-parse");
 - **Metadata filtering**: Add `tenantId` to vector metadata, filter at query time
 - **Namespace isolation**: Use Pinecone namespaces (one per tenant)
 
-**Solution**: Chose **namespace isolation**. Each organization gets its own namespace (`tenantId`). Queries physically cannot cross namespace boundaries — this is enforced at the database level, not application logic.
+**Solution**: Chose **namespace isolation**. Each organization gets its own namespace (`tenantId`). A query searches exactly one namespace, and the application takes its name from the verified session, never from the request.
 
 **Lesson Learned**: For multi-tenant systems handling sensitive data, prefer hard isolation (namespaces, separate schemas) over soft isolation (metadata filters). The performance cost is negligible, but the security guarantee is absolute. Metadata filtering is a valid approach at massive scale (>10K tenants) where namespace limits apply.
 
@@ -524,13 +552,9 @@ const pdfParse = require("pdf-parse");
 - Lambda-based processing (latency, cold start issues)
 - In-process worker (reliability concerns)
 
-**Solution**: **Collocated monolith** — the `start:all` script runs both processes concurrently in a single container:
+**Solution**: **Collocated monolith** — the `start:all` script runs both processes concurrently in a single container ([start-all.mjs](apps/api/bin/start-all.mjs)). It applies migrations first, passes stop signals on, and ends when either process ends.
 
-```bash
-node dist/index.js & node dist/workers/ingestion.worker.js
-```
-
-Both processes share the same Redis and PostgreSQL connections. BullMQ's built-in retry mechanism handles any processing failures.
+The two are separate processes with their own Redis and PostgreSQL connections. BullMQ's built-in retry mechanism handles any processing failures.
 
 **Lesson Learned**: Free tier constraints force creative architectural decisions. A collocated monolith is perfectly valid for low-to-medium traffic — microservice decomposition can come later when traffic justifies the cost. The key is designing the code so that splitting into separate services is a deployment-only change, not a code change.
 
@@ -538,13 +562,11 @@ Both processes share the same Redis and PostgreSQL connections. BullMQ's built-i
 
 ## 🔮 Future Improvements
 
-- **Conversation Memory**: Multi-turn chat with context window management
 - **Hybrid Search**: Combine vector similarity with BM25 keyword search
-- **Document Previews**: Inline PDF viewer with highlighted citation passages
-- **Batch Upload**: Queue multiple documents in a single upload flow
+- **Citation Highlighting**: Mark the cited passage in the PDF viewer, which opens at the cited page
+- **OCR**: Read scanned PDFs without a text layer
 - **Admin Dashboard**: Usage analytics, document management, member management
 - **Webhook Event Log**: Audit trail for all Clerk webhook events
-- **DOCX/TXT Support**: Extend ingestion pipeline beyond PDF
 - **Custom Embedding Models**: Allow tenants to choose embedding dimensions/models
 
 ---

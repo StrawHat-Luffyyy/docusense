@@ -1,9 +1,11 @@
 import express, { Request, Response, NextFunction } from "express";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { getAuth, clerkClient } from "@clerk/express";
+import { rateLimiters } from "../middleware/rateLimit.middleware.js";
+import { getAuth } from "@clerk/express";
 import { logger } from "../utils/logger.js";
 import {
   tenantSyncService,
+  fetchClerkProfile,
   ClerkUserProfile,
 } from "../services/tenant-sync.service.js";
 
@@ -11,6 +13,7 @@ export const authRouter = express.Router();
 authRouter.post(
   "/sync",
   requireAuth,
+  rateLimiters.sync,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auth = getAuth(req);
@@ -20,13 +23,7 @@ authRouter.post(
       let clerkProfile: ClerkUserProfile | undefined;
 
       try {
-        const clerkUser = await clerkClient.users.getUser(userId);
-        clerkProfile = {
-          email: clerkUser.emailAddresses[0]?.emailAddress,
-          firstName: clerkUser.firstName,
-          lastName: clerkUser.lastName,
-          imageUrl: clerkUser.imageUrl,
-        };
+        clerkProfile = await fetchClerkProfile(userId);
       } catch (err) {
         logger.warn(
           { err, userId },
@@ -51,7 +48,6 @@ authRouter.post(
 
       res.status(200).json({ success: true, user, organization });
     } catch (error) {
-      logger.error({ err: error }, "Error in auth /sync");
       next(error);
     }
   },

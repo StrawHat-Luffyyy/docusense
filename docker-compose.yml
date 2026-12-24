@@ -1,3 +1,19 @@
+# Local use only: default passwords, and every port is bound to this machine.
+#
+#   cp apps/api/.env.example apps/api/.env          (fill it in)
+#   cp apps/web/.env.example apps/web/.env.local    (fill it in)
+#   docker compose --env-file apps/web/.env.local up --build
+#
+# --env-file is needed because NEXT_PUBLIC_* values are baked into the web image.
+
+x-api-environment: &api-environment
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-docusense}:${POSTGRES_PASSWORD:-docusense_dev}@postgres:5432/docusense
+  DATABASE_SSL: disable
+  REDIS_URL: redis://:${REDIS_PASSWORD:-docusense_dev}@redis:6379
+  TRUST_PROXY_HOPS: 0
+  PORT: 4000
+
 services:
   # --- Infrastructure ---
 
@@ -9,11 +25,12 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-docusense_dev}
       POSTGRES_DB: docusense
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docusense}"]
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docusense} -d docusense"]
       interval: 5s
       timeout: 3s
       retries: 5
@@ -22,8 +39,10 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-docusense_dev}
+    volumes:
+      - redis_data:/data
     healthcheck:
       test:
         ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-docusense_dev}", "ping"]
@@ -33,56 +52,71 @@ services:
 
   # --- Application ---
 
-  api:
+  # Applies pending migrations, then exits. The API and worker wait for it.
+  migrate:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
-    restart: unless-stopped
-    ports:
-      - "4000:4000"
-    env_file:
-      - ./apps/api/.env
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrate
+    restart: "no"
     environment:
-      NODE_ENV: development
       DATABASE_URL: postgresql://${POSTGRES_USER:-docusense}:${POSTGRES_PASSWORD:-docusense_dev}@postgres:5432/docusense
-      REDIS_URL: redis://:${REDIS_PASSWORD:-docusense_dev}@redis:6379
     depends_on:
       postgres:
         condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4000:4000"
+    env_file:
+      - ./apps/api/.env
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
   worker:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
     restart: unless-stopped
     command: ["node", "dist/workers/ingestion.worker.js"]
+    # The image's health check asks the HTTP server, which the worker does not run.
+    healthcheck:
+      disable: true
     env_file:
       - ./apps/api/.env
-    environment:
-      NODE_ENV: development
-      DATABASE_URL: postgresql://${POSTGRES_USER:-docusense}:${POSTGRES_PASSWORD:-docusense_dev}@postgres:5432/docusense
-      REDIS_URL: redis://:${REDIS_PASSWORD:-docusense_dev}@redis:6379
+    environment: *api-environment
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 
   web:
     build:
-      context: ./apps/web
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # The browser calls this address, so it must be reachable from the host.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:-}
+        STORAGE_ORIGIN: ${STORAGE_ORIGIN:-}
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file:
       - ./apps/web/.env.local
-    environment:
-      NEXT_PUBLIC_API_URL: http://api:4000
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:
+  redis_data:

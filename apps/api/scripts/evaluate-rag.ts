@@ -2,25 +2,24 @@
  * RAG Retrieval Quality Evaluation Script
  *
  * Measures how well the retrieval pipeline surfaces relevant chunks
- * for a set of known test queries.
+ * for a set of known test queries. It calls the app's own retrieval, so the
+ * models, the vector size and the search are exactly what the chat uses.
  *
  * Usage:
  *   npx tsx scripts/evaluate-rag.ts
- *   npx tsx scripts/evaluate-rag.ts --topK 5 --dataset ./scripts/eval-dataset.json
+ *   npx tsx scripts/evaluate-rag.ts --topK 10 --dataset ./scripts/eval-dataset.json
  *
  * Requires:
- *   - .env with PINECONE_API_KEY, PINECONE_INDEX, GEMINI_API_KEY, DATABASE_URL
+ *   - A complete .env, the same one the API uses
  *   - At least one tenant with indexed documents in Pinecone
  */
 
-import "dotenv/config";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { Pinecone } from "@pinecone-database/pinecone";
-import { GoogleGenerativeAI } from "@google/generative-ai";
-import { PrismaClient } from "../src/generated/prisma/client.js";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { aiConfig } from "../src/config/ai.js";
+import { db } from "../src/config/database.js";
+import { chatService, RETRIEVAL_TOP_K } from "../src/services/chat.service.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -28,16 +27,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const PINECONE_API_KEY = process.env.PINECONE_API_KEY!;
-const PINECONE_INDEX = process.env.PINECONE_INDEX || "docusense";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY!;
-const DATABASE_URL = process.env.DATABASE_URL!;
-
 const args = process.argv.slice(2);
 const topKFlag = args.indexOf("--topK");
 const datasetFlag = args.indexOf("--dataset");
 
-const TOP_K = topKFlag !== -1 ? parseInt(args[topKFlag + 1], 10) : 5;
+const TOP_K =
+  topKFlag !== -1 ? parseInt(args[topKFlag + 1], 10) : RETRIEVAL_TOP_K;
 const DATASET_PATH =
   datasetFlag !== -1
     ? args[datasetFlag + 1]
@@ -68,41 +63,21 @@ interface EvalResult {
 interface EvalMetrics {
   totalQueries: number;
   recallAtK: number;
-  precisionAtK: number;
+  /** Share of queries where at least one expected keyword was retrieved */
+  keywordHitRate: number;
   accuracy: number;
   avgSimilarityScore: number;
   avgKeywordRecall: number;
   topK: number;
+  embeddingModel: string;
+  embeddingDimensions: number;
   timestamp: string;
   results: EvalResult[];
 }
 
 // ---------------------------------------------------------------------------
-// Setup clients
-// ---------------------------------------------------------------------------
-
-const pinecone = new Pinecone({ apiKey: PINECONE_API_KEY });
-const index = pinecone.Index(PINECONE_INDEX);
-
-const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-const embeddingModel = genAI.getGenerativeModel({
-  model: "gemini-embedding-001",
-});
-
-const db = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: DATABASE_URL }),
-});
-
-// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-async function embedQuery(query: string): Promise<number[]> {
-  const result = await embeddingModel.embedContent({
-    content: { role: "user", parts: [{ text: query }] },
-  });
-  return result.embedding.values;
-}
 
 function keywordMatch(text: string, keywords: string[]): number {
   const lower = text.toLowerCase();
@@ -131,46 +106,26 @@ async function runEvaluation(): Promise<void> {
 
   const results: EvalResult[] = [];
   let totalDocMatches = 0;
-  let totalRelevantRetrieved = 0;
-  let totalRetrieved = 0;
-  let totalScores: number[] = [];
+  let queriesWithKeywordHit = 0;
+  const totalScores: number[] = [];
 
   for (let i = 0; i < dataset.length; i++) {
     const testCase = dataset[i];
     console.log(`[${i + 1}/${dataset.length}] Query: "${testCase.query}"`);
 
     try {
-      // 1. Embed the query
-      const queryVector = await embedQuery(testCase.query);
-
-      // 2. Query Pinecone
-      const queryResponse = await index.namespace(testCase.tenantId).query({
-        vector: queryVector,
-        topK: TOP_K,
-        includeMetadata: true,
-      });
-
-      const matches = queryResponse.matches || [];
-      const scores = matches.map((m) => m.score ?? 0);
+      const chunks = await chatService.retrieveContext(
+        testCase.tenantId,
+        testCase.query,
+        TOP_K,
+      );
+      const scores = chunks.map((chunk) => chunk.score);
       totalScores.push(...scores);
-
-      // 3. Fetch chunk details from Postgres
-      const chunkIds = matches.map((m) => m.id);
-      const chunks = await db.documentChunk.findMany({
-        where: { id: { in: chunkIds } },
-        include: { document: { select: { filename: true } } },
-      });
-
-      const chunkMap = new Map(chunks.map((c) => [c.id, c]));
       const retrievedDocNames = [
-        ...new Set(
-          matches
-            .map((m) => chunkMap.get(m.id)?.document.filename)
-            .filter(Boolean),
-        ),
-      ] as string[];
+        ...new Set(chunks.map((chunk) => chunk.document.filename)),
+      ];
 
-      // 4. Check if expected document was retrieved
+      // Check if expected document was retrieved
       const matchedExpectedDoc = testCase.expectedDocumentName
         ? retrievedDocNames.some((name) =>
             name
@@ -181,13 +136,8 @@ async function runEvaluation(): Promise<void> {
 
       if (matchedExpectedDoc) totalDocMatches++;
 
-      // 5. Check keyword coverage across all retrieved chunks
-      const allRetrievedText = matches
-        .map((m) => {
-          const chunk = chunkMap.get(m.id);
-          return chunk?.content || (m.metadata?.content as string) || "";
-        })
-        .join(" ");
+      // Check keyword coverage across all retrieved chunks
+      const allRetrievedText = chunks.map((chunk) => chunk.content).join(" ");
 
       const keywordHits = keywordMatch(
         allRetrievedText,
@@ -195,8 +145,7 @@ async function runEvaluation(): Promise<void> {
       );
       const keywordTotal = testCase.expectedChunkKeywords.length;
 
-      if (keywordHits > 0) totalRelevantRetrieved++;
-      totalRetrieved += matches.length;
+      if (keywordHits > 0) queriesWithKeywordHit++;
 
       const topScore = scores.length > 0 ? Math.max(...scores) : 0;
       const avgScore =
@@ -257,8 +206,8 @@ async function runEvaluation(): Promise<void> {
   const metrics: EvalMetrics = {
     totalQueries,
     recallAtK: Math.round((totalDocMatches / totalQueries) * 1000) / 1000,
-    precisionAtK:
-      Math.round((totalRelevantRetrieved / Math.max(totalQueries, 1)) * 1000) /
+    keywordHitRate:
+      Math.round((queriesWithKeywordHit / Math.max(totalQueries, 1)) * 1000) /
       1000,
     accuracy:
       Math.round(
@@ -270,6 +219,8 @@ async function runEvaluation(): Promise<void> {
     avgSimilarityScore: Math.round(avgSimilarityScore * 1000) / 1000,
     avgKeywordRecall: Math.round(avgKeywordRecall * 1000) / 1000,
     topK: TOP_K,
+    embeddingModel: aiConfig.embeddingModel,
+    embeddingDimensions: aiConfig.embeddingDimensions,
     timestamp: new Date().toISOString(),
     results,
   };
@@ -285,7 +236,7 @@ async function runEvaluation(): Promise<void> {
     `║  Recall@${TOP_K}:           ${metrics.recallAtK.toFixed(3).padStart(10)}       ║`,
   );
   console.log(
-    `║  Precision@${TOP_K}:        ${metrics.precisionAtK.toFixed(3).padStart(10)}       ║`,
+    `║  Keyword Hit Rate:    ${metrics.keywordHitRate.toFixed(3).padStart(10)}       ║`,
   );
   console.log(
     `║  Accuracy:            ${metrics.accuracy.toFixed(3).padStart(10)}       ║`,

@@ -6,162 +6,104 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the older run. Runs on main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Not a real key: base64 of "ci-placeholder.clerk.accounts.dev$".
+  # The web build only needs the format to be valid.
+  NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_Y2ktcGxhY2Vob2xkZXIuY2xlcmsuYWNjb3VudHMuZGV2JA==
+
 jobs:
-  install:
-    name: Install Dependencies
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.3.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Generate Prisma Client
-        run: pnpm --filter @docusense/api exec prisma generate
-
-      - name: Cache workspace
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            node_modules
-            apps/api/node_modules
-            apps/api/src/generated
-            apps/web/node_modules
-          key: workspace-${{ github.sha }}
-
   typecheck:
     name: Type Check
-    needs: install
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: 11.3.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Restore workspace
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules
-            apps/api/node_modules
-            apps/api/src/generated
-            apps/web/node_modules
-          key: workspace-${{ github.sha }}
-
-      - name: Run type checking
-        run: pnpm turbo typecheck
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
 
   lint:
     name: Lint
-    needs: install
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: 11.3.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Restore workspace
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules
-            apps/api/node_modules
-            apps/api/src/generated
-            apps/web/node_modules
-          key: workspace-${{ github.sha }}
-
-      - name: Run linting
-        run: pnpm turbo lint
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm lint
 
   test:
     name: Unit & Integration Tests
-    needs: install
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: 11.3.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Restore workspace
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules
-            apps/api/node_modules
-            apps/api/src/generated
-            apps/web/node_modules
-          key: workspace-${{ github.sha }}
-
-      - name: Run tests
-        run: pnpm --filter @docusense/api test
-
-      - name: Run test coverage
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @docusense/api generate
+      # Runs every API test and fails below the thresholds in vitest.config.ts
+      - name: API tests with coverage
         run: pnpm --filter @docusense/api test:coverage
-        continue-on-error: true
+        env:
+          # Lets the rate limiter test run its Lua script on a real Redis
+          TEST_REDIS_URL: redis://localhost:6379
+      - name: Web tests
+        run: pnpm --filter web test
 
   build:
     name: Build Verification
     needs: [typecheck, lint, test]
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: 11.3.0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build
 
-      - uses: actions/setup-node@v4
+  audit:
+    name: Dependency Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
-          cache: pnpm
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Fail on high or critical advisories in production dependencies
+        run: pnpm audit --prod --audit-level high
 
-      - name: Restore workspace
-        uses: actions/cache/restore@v4
+  docker:
+    name: Docker Images
+    needs: [typecheck, lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: |
-            node_modules
-            apps/api/node_modules
-            apps/api/src/generated
-            apps/web/node_modules
-          key: workspace-${{ github.sha }}
-
-      - name: Build all packages
-        run: pnpm turbo build
+          persist-credentials: false
+      - name: Build the API image
+        run: docker build -f apps/api/Dockerfile -t docusense-api .
+      - name: Build the migration image
+        run: docker build -f apps/api/Dockerfile --target migrate -t docusense-migrate .
+      - name: Build the web image
+        run: docker build -f apps/web/Dockerfile --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY -t docusense-web .

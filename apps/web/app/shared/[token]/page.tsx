@@ -13,12 +13,24 @@ import {
   Building,
   Globe,
 } from "lucide-react";
+import { FilePreview } from "@/components/viewer/FilePreview";
+import { API_BASE_URL } from "@/lib/api/client";
+import {
+  ApiError,
+  getErrorMessage,
+  NETWORK_ERROR_MESSAGE,
+  parseErrorBody,
+} from "@/lib/api/errors";
+import { STATUS_STYLES } from "@/lib/documentStatus";
+import { fileTypeLabel } from "@/lib/fileTypes";
+import { formatBytes, formatDateTime } from "@/lib/format";
+import type { DocumentStatus, FileAccess } from "@/lib/types";
 
 interface SharedDoc {
   filename: string;
-  status: string;
-  pageCount: number;
-  chunkCount: number;
+  status: DocumentStatus;
+  pageCount: number | null;
+  chunkCount: number | null;
   sharedAt: string;
   sizeBytes: number;
   mimeType: string;
@@ -26,32 +38,26 @@ interface SharedDoc {
   updatedAt: string;
   indexedAt: string | null;
   workspaceName: string;
+  /** Older links only share the details above. */
+  includesFile?: boolean;
 }
 
-const STATUS_STYLES: Record<string, string> = {
-  INDEXED: "bg-success/15 text-success",
-  PROCESSING: "bg-warning/15 text-warning",
-  PENDING: "bg-muted text-muted-foreground",
-  FAILED: "bg-destructive/15 text-destructive",
-  DELETED: "bg-muted text-muted-foreground",
-};
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes === 0) return "0 B";
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
-}
-
-function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
+/** Without apiClient: a visitor has no session, and must not need one. */
+async function getShared<T>(token: string, path = ""): Promise<T> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/public/documents/${encodeURIComponent(token)}${path}`,
+    { cache: "no-store" },
+  ).catch(() => {
+    throw new ApiError(NETWORK_ERROR_MESSAGE);
   });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new ApiError(
+      parseErrorBody(body).message ?? "Could not load this document.",
+      response.status,
+    );
+  }
+  return body as T;
 }
 
 function MetadataRow({
@@ -87,25 +93,14 @@ export default function SharedDocumentPage() {
 
     const fetchDocument = async () => {
       try {
-        const apiBaseUrl =
-          process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-        const response = await fetch(
-          `${apiBaseUrl}/api/public/documents/${token}`,
-          {
-            cache: "no-store",
-          },
-        );
-        if (!response.ok) {
-          throw new Error("Document not found or access revoked.");
-        }
-        const data = await response.json();
+        const data = await getShared<{ document: SharedDoc }>(token);
         setDoc(data.document);
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          setError(err.message);
-        } else {
-          setError("Failed to load document");
-        }
+      } catch (err) {
+        setError(
+          err instanceof ApiError && err.status === 404
+            ? "This link is not valid, or sharing was turned off."
+            : getErrorMessage(err, "Could not load this document."),
+        );
       } finally {
         setLoading(false);
       }
@@ -117,8 +112,8 @@ export default function SharedDocumentPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <p className="text-muted-foreground animate-pulse">
-          Loading secure document...
+        <p role="status" className="text-muted-foreground animate-pulse">
+          Loading shared document...
         </p>
       </div>
     );
@@ -127,12 +122,15 @@ export default function SharedDocumentPage() {
   if (error || !doc) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-background">
-        <div className="bg-card p-8 rounded-xl border border-destructive/30 shadow-sm max-w-md w-full text-center">
+        <div
+          role="alert"
+          className="bg-card p-8 rounded-xl border border-destructive/30 shadow-sm max-w-md w-full text-center"
+        >
           <div className="w-16 h-16 bg-destructive/15 text-destructive rounded-full flex items-center justify-center mx-auto mb-4 text-2xl font-bold">
             !
           </div>
           <h1 className="text-xl font-bold text-foreground mb-2">
-            Access Denied
+            Can&apos;t open this document
           </h1>
           <p className="text-muted-foreground">{error}</p>
         </div>
@@ -140,12 +138,11 @@ export default function SharedDocumentPage() {
     );
   }
 
-  const mimeLabel =
-    doc.mimeType === "application/pdf" ? "PDF Document" : doc.mimeType;
-
   return (
     <div className="min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-2xl mx-auto">
+      <div
+        className={`${doc.includesFile ? "max-w-4xl" : "max-w-2xl"} mx-auto`}
+      >
         {/* Header Card */}
         <div className="bg-card overflow-hidden shadow-sm rounded-xl border border-border mb-4">
           <div className="px-6 py-5 border-b border-border bg-background">
@@ -158,12 +155,12 @@ export default function SharedDocumentPage() {
                   {doc.filename}
                 </h1>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Shared securely via DocuSense
+                  Shared via DocuSense
                 </p>
               </div>
               <span
                 className={`inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wide font-semibold px-2.5 py-1 rounded-full ${
-                  STATUS_STYLES[doc.status] ?? STATUS_STYLES.PENDING
+                  STATUS_STYLES[doc.status]
                 }`}
               >
                 {doc.status === "INDEXED" && (
@@ -174,6 +171,21 @@ export default function SharedDocumentPage() {
             </div>
           </div>
         </div>
+
+        {doc.includesFile && (
+          <div className="has-[iframe]:h-[80dvh] bg-card rounded-xl border border-border shadow-sm mb-4 p-3 sm:p-4">
+            <FilePreview
+              id={token}
+              filename={doc.filename}
+              getFile={({ download }) =>
+                getShared<FileAccess>(
+                  token,
+                  download ? "/file?download=1" : "/file",
+                )
+              }
+            />
+          </div>
+        )}
 
         {/* Document Details */}
         <div className="bg-card rounded-xl border border-border shadow-sm mb-4">
@@ -186,18 +198,20 @@ export default function SharedDocumentPage() {
             <MetadataRow
               icon={FileText}
               label="Document Type"
-              value={mimeLabel}
+              value={fileTypeLabel(doc.mimeType)}
             />
             <MetadataRow
               icon={HardDrive}
               label="File Size"
               value={formatBytes(doc.sizeBytes)}
             />
-            <MetadataRow
-              icon={FileText}
-              label="Pages"
-              value={doc.pageCount ? String(doc.pageCount) : "—"}
-            />
+            {doc.mimeType === "application/pdf" && (
+              <MetadataRow
+                icon={FileText}
+                label="Pages"
+                value={doc.pageCount ? String(doc.pageCount) : "Unknown"}
+              />
+            )}
             <MetadataRow
               icon={Layers}
               label="Knowledge Chunks"
@@ -217,23 +231,23 @@ export default function SharedDocumentPage() {
             <MetadataRow
               icon={Calendar}
               label="Created"
-              value={formatDate(doc.createdAt)}
+              value={formatDateTime(doc.createdAt)}
             />
             <MetadataRow
               icon={Clock}
               label="Last Updated"
-              value={formatDate(doc.updatedAt)}
+              value={formatDateTime(doc.updatedAt)}
             />
             <MetadataRow
               icon={Globe}
               label="Shared On"
-              value={formatDate(doc.sharedAt)}
+              value={formatDateTime(doc.sharedAt)}
             />
             {doc.indexedAt && (
               <MetadataRow
                 icon={CheckCircle}
                 label="Indexed At"
-                value={formatDate(doc.indexedAt)}
+                value={formatDateTime(doc.indexedAt)}
               />
             )}
           </div>

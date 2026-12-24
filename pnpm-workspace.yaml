@@ -9,5 +9,13 @@ allowBuilds:
   msgpackr-extract: false
   msw: false
   prisma: false
+  protobufjs: false
   sharp: false
   unrs-resolver: false
+# Security floors for transitive packages. Drop a line once its parent requires a fixed version.
+overrides:
+  "next>postcss": "^8.5.18"
+  "vite": "^8.1.7"
+  "effect@3": "^3.22.1"
+  "mysql2": "^3.24.7"
+  "@types/pg": "^8.20.4"

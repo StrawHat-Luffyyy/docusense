@@ -8,14 +8,16 @@ datasource db {
 }
 
 model User {
-  id          String               @id
-  email       String               @unique
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
-  firstName   String?
-  imageUrl    String?
-  lastName    String?
-  memberships OrganizationMember[]
+  id            String               @id
+  email         String               @unique
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  firstName     String?
+  imageUrl      String?
+  lastName      String?
+  memberships   OrganizationMember[]
+  conversations Conversation[]
+  usage         UserUsage?
 }
 
 model Organization {
@@ -30,6 +32,7 @@ model Organization {
   storageUsedBytes Int                  @default(0)
   documents        Document[]
   members          OrganizationMember[]
+  conversations    Conversation[]
 
   @@index([clerkOrgId])
 }
@@ -57,15 +60,20 @@ model Document {
   storageKey String
   status     DocumentStatus @default(PENDING)
 
-  isPublic     Boolean   @default(false)
-  sharingToken String?   @unique
-  sharedAt     DateTime?
+  isPublic          Boolean   @default(false)
+  sharingToken      String?   @unique
+  sharedAt          DateTime?
+  /// Links made before this existed only showed file details, so they stay that way
+  /// until somebody shares the document again.
+  shareIncludesFile Boolean   @default(false)
 
   pageCount       Int?
   wordCount       Int?
   chunkCount      Int?
   processingError String?
   indexedAt       DateTime?
+  /// When it used up one of the documents of a month. Trying again is free
+  countedAt       DateTime?
   organizationId  String
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
@@ -88,12 +96,61 @@ model DocumentChunk {
 }
 
 model TenantUsage {
-  id            String   @id @default(uuid())
-  tenantId      String   @unique
-  queryCount    Int      @default(0)
-  documentCount Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id             String   @id @default(uuid())
+  tenantId       String   @unique
+  queryCount     Int      @default(0)
+  /// Documents in the workspace now
+  documentCount  Int      @default(0)
+  /// Documents that were started this month. Deleting one does not lower it
+  processedCount Int      @default(0)
+  /// Start of the month that queryCount and processedCount belong to (UTC)
+  periodStart    DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+/// Questions of one person in all of their workspaces together.
+model UserUsage {
+  userId      String   @id
+  queryCount  Int      @default(0)
+  /// Start of the month that queryCount belongs to (UTC)
+  periodStart DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A saved chat. Private to the user who started it, within one organization.
+model Conversation {
+  id             String       @id @default(uuid())
+  title          String
+  organizationId String
+  userId         String
+  /// Documents the chat is limited to. Empty means the whole workspace.
+  documentIds    String[]     @default([])
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages       Message[]
+
+  @@index([organizationId, userId, updatedAt(sort: Desc)])
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  role           MessageRole
+  content        String
+  /// Citation[] as returned to the client
+  citations      Json?
+  conversationId String
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
 }
 
 enum Role {

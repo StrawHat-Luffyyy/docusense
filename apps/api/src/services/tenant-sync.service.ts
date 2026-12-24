@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { clerkClient } from "@clerk/express";
 import { db, withRetry } from "../config/database.js";
 import {
@@ -6,21 +7,26 @@ import {
   Organization,
   OrganizationMember,
 } from "../generated/prisma/client.js";
+import { AppError } from "../middleware/errorHandler.js";
 import { logger } from "../utils/logger.js";
 
+const isUniqueViolation = (err: unknown) =>
+  (err as { code?: string })?.code === "P2002";
+
 /**
- * Maps Clerk organization role strings to internal Prisma Role enum.
+ * Maps Clerk organization role strings to internal Prisma Role enum. Only exact
+ * names count, so a custom role like "org:billing_admin" gets no extra rights.
  */
 export function mapClerkRoleToRole(clerkRole?: string | null): Role {
-  if (!clerkRole) return Role.MEMBER;
-  const roleUpper = clerkRole.toUpperCase();
-  if (roleUpper.includes("OWNER") || roleUpper.includes("CREATOR")) {
-    return Role.OWNER;
+  switch (clerkRole?.toLowerCase().replace(/^org:/, "")) {
+    case "owner":
+    case "creator":
+      return Role.OWNER;
+    case "admin":
+      return Role.ADMIN;
+    default:
+      return Role.MEMBER;
   }
-  if (roleUpper.includes("ADMIN")) {
-    return Role.ADMIN;
-  }
-  return Role.MEMBER;
 }
 
 export interface ClerkUserProfile {
@@ -35,7 +41,6 @@ export interface SyncTenantContextParams {
   orgId?: string | null;
   orgRole?: string | null;
   orgSlug?: string | null;
-  updateExistingUser?: boolean;
 }
 
 export interface SyncTenantContextResult {
@@ -45,7 +50,61 @@ export interface SyncTenantContextResult {
 }
 
 /**
+ * The address a user signs in with, if Clerk has verified it. Other addresses
+ * may belong to somebody else.
+ */
+export function primaryVerifiedEmail(
+  primaryId: string | null | undefined,
+  addresses: { id: string; email: string; status?: string | null }[],
+): string | undefined {
+  return addresses.find((a) => a.id === primaryId && a.status === "verified")
+    ?.email;
+}
+
+export async function fetchClerkProfile(
+  userId: string,
+): Promise<ClerkUserProfile> {
+  const user = await clerkClient.users.getUser(userId);
+  return {
+    email: primaryVerifiedEmail(
+      user.primaryEmailAddressId,
+      user.emailAddresses.map((a) => ({
+        id: a.id,
+        email: a.emailAddress,
+        status: a.verification?.status,
+      })),
+    ),
+    firstName: user.firstName,
+    lastName: user.lastName,
+    imageUrl: user.imageUrl,
+  };
+}
+
+async function updateUser(
+  userId: string,
+  { email, firstName, lastName, imageUrl }: ClerkUserProfile,
+): Promise<User> {
+  // Prisma leaves undefined fields unchanged
+  const data = { firstName, lastName, imageUrl };
+  if (email) {
+    try {
+      return await db.user.update({
+        where: { id: userId },
+        data: { ...data, email },
+      });
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      logger.warn({ userId }, "Email belongs to another user, keeping the old");
+    }
+  }
+  return db.user.update({ where: { id: userId }, data });
+}
+
+/**
  * Synchronizes a user from Clerk into the local database (JIT provisioning).
+ *
+ * Only ever touches the row with this Clerk id. An email that another row
+ * holds is not proof of being that user, so the new user gets a placeholder.
  */
 export async function syncUser(
   userId: string,
@@ -54,54 +113,22 @@ export async function syncUser(
     updateIfExists?: boolean;
   },
 ): Promise<User> {
-  let resolvedUser = await db.user.findUnique({
-    where: { id: userId },
-  });
-
-  if (resolvedUser) {
-    if (options?.updateIfExists && options.profile) {
-      const { firstName, lastName, imageUrl, email } = options.profile;
-      const emailToUse = email || resolvedUser.email;
-      try {
-        resolvedUser = await db.user.update({
-          where: { id: userId },
-          data: {
-            email: emailToUse,
-            firstName:
-              firstName !== undefined ? firstName : resolvedUser.firstName,
-            lastName: lastName !== undefined ? lastName : resolvedUser.lastName,
-            imageUrl: imageUrl !== undefined ? imageUrl : resolvedUser.imageUrl,
-          },
-        });
-      } catch (_updateErr) {
-        resolvedUser = await db.user.update({
-          where: { id: userId },
-          data: {
-            firstName:
-              firstName !== undefined ? firstName : resolvedUser.firstName,
-            lastName: lastName !== undefined ? lastName : resolvedUser.lastName,
-            imageUrl: imageUrl !== undefined ? imageUrl : resolvedUser.imageUrl,
-          },
-        });
-      }
-    }
-    return resolvedUser;
+  const existing = await db.user.findUnique({ where: { id: userId } });
+  if (existing) {
+    return options?.updateIfExists && options.profile
+      ? updateUser(userId, options.profile)
+      : existing;
   }
 
-  // User does not exist, fetch from Clerk if profile not provided
-  let email = options?.profile?.email;
-  let firstName = options?.profile?.firstName ?? null;
-  let lastName = options?.profile?.lastName ?? null;
-  let imageUrl = options?.profile?.imageUrl ?? null;
-
-  if (!options?.profile) {
+  let profile = options?.profile;
+  if (!profile) {
     try {
-      const clerkUser = await clerkClient.users.getUser(userId);
-      email = clerkUser.emailAddresses[0]?.emailAddress;
-      firstName = clerkUser.firstName;
-      lastName = clerkUser.lastName;
-      imageUrl = clerkUser.imageUrl;
+      profile = await fetchClerkProfile(userId);
     } catch (err) {
+      // A session can outlive its user by a minute: do not bring them back
+      if ((err as { status?: number })?.status === 404) {
+        throw new AppError(403, "This account no longer exists");
+      }
       logger.warn(
         { err, userId },
         "Failed to fetch user from Clerk API, using fallback",
@@ -109,54 +136,33 @@ export async function syncUser(
     }
   }
 
-  const emailToUse = email || `${userId}@user.clerk`;
-
-  // Check if user exists by email if not by ID
-  const existingUserByEmail = await db.user.findUnique({
-    where: { email: emailToUse },
-  });
-
-  if (existingUserByEmail) {
-    if (options?.updateIfExists) {
-      return await db.user.update({
-        where: { id: existingUserByEmail.id },
-        data: {
-          firstName: firstName || existingUserByEmail.firstName,
-          lastName: lastName || existingUserByEmail.lastName,
-          imageUrl: imageUrl || existingUserByEmail.imageUrl,
-        },
-      });
-    }
-    return existingUserByEmail;
-  }
+  const placeholderEmail = `${userId}@user.clerk`;
+  const create = (email: string) =>
+    db.user.create({
+      data: {
+        id: userId,
+        email,
+        firstName: profile?.firstName ?? null,
+        lastName: profile?.lastName ?? null,
+        imageUrl: profile?.imageUrl ?? null,
+      },
+    });
 
   try {
-    return await db.user.create({
-      data: {
-        id: userId,
-        email: emailToUse,
-        firstName,
-        lastName,
-        imageUrl,
-      },
-    });
-  } catch (_createErr) {
-    // Fallback with timestamped unique email if collision occurs
-    const fallbackEmail = `${userId}-${Date.now()}@user.clerk`;
-    return await db.user.create({
-      data: {
-        id: userId,
-        email: fallbackEmail,
-        firstName,
-        lastName,
-        imageUrl,
-      },
-    });
+    return await create(profile?.email || placeholderEmail);
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // Either a parallel request created this user, or the email is taken
+    const created = await db.user.findUnique({ where: { id: userId } });
+    return created ?? (await create(placeholderEmail));
   }
 }
 
 /**
  * Synchronizes an organization from Clerk into the local database (JIT provisioning).
+ *
+ * The Clerk id is the only identity of a tenant. Slugs can be reused, so a row
+ * that holds the slug under another Clerk id is a different tenant.
  */
 export async function syncOrganization(
   orgId: string,
@@ -178,89 +184,75 @@ export async function syncOrganization(
     const clerkOrg = await clerkClient.organizations.getOrganization({
       organizationId: orgId,
     });
-    if (clerkOrg) {
-      name = clerkOrg.name || name;
-      slug = clerkOrg.slug || slug;
-      imageUrl = clerkOrg.imageUrl || null;
-    }
+    name = clerkOrg.name || name;
+    slug = clerkOrg.slug || slug;
+    imageUrl = clerkOrg.imageUrl || null;
   } catch (err) {
+    // A session can outlive its organization by a minute: do not bring it back
+    if ((err as { status?: number })?.status === 404) {
+      throw new AppError(403, "This workspace no longer exists");
+    }
     logger.warn(
       { err, orgId },
       "Failed to fetch org from Clerk API, using fallback",
     );
   }
 
-  // Check if organization exists by slug
-  const existingOrgBySlug = await db.organization.findUnique({
-    where: { slug },
-  });
-
-  if (existingOrgBySlug) {
-    return await db.organization.update({
-      where: { id: existingOrgBySlug.id },
-      data: { clerkOrgId: orgId, name, imageUrl },
+  const create = (uniqueSlug: string) =>
+    db.organization.create({
+      data: { clerkOrgId: orgId, name, slug: uniqueSlug, imageUrl },
     });
-  }
 
   try {
-    return await db.organization.create({
-      data: {
-        clerkOrgId: orgId,
-        name,
-        slug,
-        imageUrl,
-      },
+    return await create(slug);
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // Either a parallel request created this organization, or the slug is taken
+    const created = await db.organization.findUnique({
+      where: { clerkOrgId: orgId },
     });
-  } catch (_createOrgErr) {
-    // Fallback with unique slug if slug collision occurs
-    const fallbackSlug = `${slug}-${Date.now().toString(36)}`;
-    return await db.organization.create({
-      data: {
-        clerkOrgId: orgId,
-        name,
-        slug: fallbackSlug,
-        imageUrl,
-      },
+    return created ?? (await create(`${slug}-${randomUUID().slice(0, 8)}`));
+  }
+}
+
+/** Applies a change made in Clerk. Does nothing if the row does not exist. */
+export async function updateOrganization(
+  clerkOrgId: string,
+  data: { name: string; slug?: string | null; imageUrl?: string | null },
+): Promise<void> {
+  const { slug, ...rest } = data;
+  const where = { clerkOrgId };
+  try {
+    await db.organization.updateMany({
+      where,
+      data: { ...rest, ...(slug && { slug }) },
     });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    logger.warn({ clerkOrgId }, "Slug is taken, keeping the old one");
+    await db.organization.updateMany({ where, data: rest });
   }
 }
 
 /**
- * Synchronizes organization membership with role mapping.
+ * Synchronizes organization membership. Writes only when the role changed.
  */
 export async function syncMembership(
   userId: string,
   organizationId: string,
   orgRole?: string | null,
-  updateIfExists = false,
 ): Promise<OrganizationMember> {
-  const mappedRole = mapClerkRoleToRole(orgRole);
+  const role = mapClerkRoleToRole(orgRole);
+  const where = { userId_organizationId: { userId, organizationId } };
 
-  if (!updateIfExists) {
-    const existing = await db.organizationMember.findFirst({
-      where: {
-        userId,
-        organizationId,
-      },
-    });
-    if (existing) {
-      return existing;
-    }
+  const existing = await db.organizationMember.findUnique({ where });
+  if (existing?.role === role) {
+    return existing;
   }
-
-  return await db.organizationMember.upsert({
-    where: {
-      userId_organizationId: {
-        userId,
-        organizationId,
-      },
-    },
-    update: { role: mappedRole },
-    create: {
-      userId,
-      organizationId,
-      role: mappedRole,
-    },
+  return db.organizationMember.upsert({
+    where,
+    update: { role },
+    create: { userId, organizationId, role },
   });
 }
 
@@ -273,9 +265,7 @@ export async function syncTenantContext(
 ): Promise<SyncTenantContextResult> {
   return await withRetry(async () => {
     // 1. Sync User
-    const user = await syncUser(params.userId, {
-      updateIfExists: params.updateExistingUser,
-    });
+    const user = await syncUser(params.userId);
 
     // 2. Sync Org & Membership if orgId is provided
     let organization: Organization | null = null;
@@ -287,7 +277,6 @@ export async function syncTenantContext(
         user.id,
         organization.id,
         params.orgRole,
-        params.updateExistingUser,
       );
     }
 
@@ -299,6 +288,7 @@ export const tenantSyncService = {
   mapClerkRoleToRole,
   syncUser,
   syncOrganization,
+  updateOrganization,
   syncMembership,
   syncTenantContext,
 };

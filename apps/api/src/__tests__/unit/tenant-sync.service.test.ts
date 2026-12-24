@@ -1,207 +1,222 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Role } from "../../generated/prisma/enums.js";
 
-const mockGetUser = vi.fn();
-const mockGetOrganization = vi.fn();
-
+const mocks = vi.hoisted(() => ({
+  getUser: vi.fn(),
+  getOrganization: vi.fn(),
+}));
 vi.mock("@clerk/express", () => ({
   clerkClient: {
-    users: {
-      getUser: (...args: any[]) => mockGetUser(...args),
-    },
-    organizations: {
-      getOrganization: (...args: any[]) => mockGetOrganization(...args),
-    },
+    users: { getUser: mocks.getUser },
+    organizations: { getOrganization: mocks.getOrganization },
   },
 }));
+vi.mock("../../config/database.js", async () => {
+  const { createFakeDb } = await import("../helpers/fakeDb.js");
+  const fake = createFakeDb();
+  return { db: fake.db, fake, withRetry: (fn: () => unknown) => fn() };
+});
 
-const mockUserFindUnique = vi.fn();
-const mockUserCreate = vi.fn();
-const mockUserUpdate = vi.fn();
-const mockOrgFindUnique = vi.fn();
-const mockOrgCreate = vi.fn();
-const mockOrgUpdate = vi.fn();
-const mockMemberFindFirst = vi.fn();
-const mockMemberUpsert = vi.fn();
-
-vi.mock("../../config/database.js", () => ({
-  db: {
-    user: {
-      findUnique: mockUserFindUnique,
-      create: mockUserCreate,
-      update: mockUserUpdate,
-    },
-    organization: {
-      findUnique: mockOrgFindUnique,
-      create: mockOrgCreate,
-      update: mockOrgUpdate,
-    },
-    organizationMember: {
-      findFirst: mockMemberFindFirst,
-      upsert: mockMemberUpsert,
-    },
-  },
-  withRetry: async (fn: () => Promise<any>) => fn(),
-}));
-
+const { fake } = (await import("../../config/database.js")) as any;
 const { tenantSyncService, mapClerkRoleToRole } =
   await import("../../services/tenant-sync.service.js");
 
-describe("tenantSyncService", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+const clerkUser = (over: Record<string, unknown> = {}) => ({
+  primaryEmailAddressId: "e1",
+  emailAddresses: [
+    {
+      id: "e1",
+      emailAddress: "clerk@test.com",
+      verification: { status: "verified" },
+    },
+  ],
+  firstName: "Clerk",
+  lastName: "User",
+  imageUrl: "http://img.png",
+  ...over,
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  fake.reset();
+  mocks.getUser.mockResolvedValue(clerkUser());
+  mocks.getOrganization.mockResolvedValue({
+    name: "Acme Corp",
+    slug: "acme",
+    imageUrl: "http://org.png",
+  });
+});
+
+describe("mapClerkRoleToRole", () => {
+  it.each([
+    ["org:owner", Role.OWNER],
+    ["org:billing_admin", Role.MEMBER],
+    ["org:non_owner", Role.MEMBER],
+    ["creator", Role.OWNER],
+    ["org:admin", Role.ADMIN],
+    ["org:member", Role.MEMBER],
+    ["guest", Role.MEMBER],
+    [null, Role.MEMBER],
+    [undefined, Role.MEMBER],
+  ])("maps %s to %s", (clerkRole, role) => {
+    expect(mapClerkRoleToRole(clerkRole)).toBe(role);
+  });
+});
+
+describe("syncUser", () => {
+  it("returns an existing user without calling Clerk", async () => {
+    fake.seed("user", { id: "user_1", email: "a@test.com" });
+    expect((await tenantSyncService.syncUser("user_1")).email).toBe(
+      "a@test.com",
+    );
+    expect(mocks.getUser).not.toHaveBeenCalled();
   });
 
-  describe("mapClerkRoleToRole", () => {
-    it("maps owner/creator roles to Role.OWNER", () => {
-      expect(mapClerkRoleToRole("org:admin:owner")).toBe(Role.OWNER);
-      expect(mapClerkRoleToRole("creator")).toBe(Role.OWNER);
-      expect(mapClerkRoleToRole("OWNER")).toBe(Role.OWNER);
-    });
-
-    it("maps admin roles to Role.ADMIN", () => {
-      expect(mapClerkRoleToRole("org:admin")).toBe(Role.ADMIN);
-      expect(mapClerkRoleToRole("admin")).toBe(Role.ADMIN);
-    });
-
-    it("defaults to Role.MEMBER for member or unknown/null roles", () => {
-      expect(mapClerkRoleToRole("org:member")).toBe(Role.MEMBER);
-      expect(mapClerkRoleToRole(null)).toBe(Role.MEMBER);
-      expect(mapClerkRoleToRole(undefined)).toBe(Role.MEMBER);
-      expect(mapClerkRoleToRole("guest")).toBe(Role.MEMBER);
-    });
-  });
-
-  describe("syncUser", () => {
-    it("returns existing user without calling Clerk if found by id", async () => {
-      const existingUser = { id: "user_1", email: "existing@test.com" };
-      mockUserFindUnique.mockResolvedValueOnce(existingUser);
-
-      const result = await tenantSyncService.syncUser("user_1");
-
-      expect(result).toEqual(existingUser);
-      expect(mockGetUser).not.toHaveBeenCalled();
-      expect(mockUserCreate).not.toHaveBeenCalled();
-    });
-
-    it("updates existing user if updateIfExists is true and profile provided", async () => {
-      const existingUser = {
+  it("creates a missing user from the Clerk profile", async () => {
+    await tenantSyncService.syncUser("user_1");
+    expect(fake.rows("user")).toEqual([
+      {
         id: "user_1",
-        email: "old@test.com",
-        firstName: "Old",
-      };
-      mockUserFindUnique.mockResolvedValueOnce(existingUser);
-      mockUserUpdate.mockResolvedValueOnce({
-        id: "user_1",
-        email: "new@test.com",
-        firstName: "New",
-      });
-
-      const result = await tenantSyncService.syncUser("user_1", {
-        profile: { email: "new@test.com", firstName: "New" },
-        updateIfExists: true,
-      });
-
-      expect(mockUserUpdate).toHaveBeenCalledWith({
-        where: { id: "user_1" },
-        data: expect.objectContaining({
-          email: "new@test.com",
-          firstName: "New",
-        }),
-      });
-      expect(result.firstName).toBe("New");
-    });
-
-    it("creates new user fetching profile from Clerk if not in DB", async () => {
-      mockUserFindUnique.mockResolvedValueOnce(null); // not found by id
-      mockGetUser.mockResolvedValueOnce({
-        emailAddresses: [{ emailAddress: "clerk@test.com" }],
+        email: "clerk@test.com",
         firstName: "Clerk",
         lastName: "User",
         imageUrl: "http://img.png",
-      });
-      mockUserFindUnique.mockResolvedValueOnce(null); // not found by email
-      const createdUser = { id: "user_new", email: "clerk@test.com" };
-      mockUserCreate.mockResolvedValueOnce(createdUser);
+      },
+    ]);
+  });
 
-      const result = await tenantSyncService.syncUser("user_new");
+  it("never returns or changes another user that has the same email", async () => {
+    const victim = { id: "victim", email: "clerk@test.com", firstName: "V" };
+    fake.seed("user", victim);
+    const user = await tenantSyncService.syncUser("attacker", {
+      updateIfExists: true,
+    });
+    expect(user.id).toBe("attacker");
+    expect(user.email).toBe("attacker@user.clerk");
+    expect(fake.rows("user")[0]).toEqual(victim);
+  });
 
-      expect(mockGetUser).toHaveBeenCalledWith("user_new");
-      expect(mockUserCreate).toHaveBeenCalledWith({
-        data: {
-          id: "user_new",
-          email: "clerk@test.com",
-          firstName: "Clerk",
-          lastName: "User",
-          imageUrl: "http://img.png",
-        },
-      });
-      expect(result).toEqual(createdUser);
+  it("keeps the old email when the new one belongs to somebody else", async () => {
+    fake.seed("user", { id: "victim", email: "victim@test.com" });
+    fake.seed("user", { id: "user_1", email: "old@test.com" });
+    const user = await tenantSyncService.syncUser("user_1", {
+      profile: { email: "victim@test.com", firstName: "New" },
+      updateIfExists: true,
+    });
+    expect(user).toMatchObject({
+      id: "user_1",
+      email: "old@test.com",
+      firstName: "New",
     });
   });
 
-  describe("syncOrganization", () => {
-    it("returns existing organization without calling Clerk if found by clerkOrgId", async () => {
-      const existingOrg = { id: "internal_org_1", clerkOrgId: "org_clerk_1" };
-      mockOrgFindUnique.mockResolvedValueOnce(existingOrg);
+  it("uses the primary address, and only when it is verified", async () => {
+    const other = {
+      id: "e0",
+      emailAddress: "first@test.com",
+      verification: { status: "verified" },
+    };
+    mocks.getUser.mockResolvedValue(
+      clerkUser({ emailAddresses: [other, ...clerkUser().emailAddresses] }),
+    );
+    expect((await tenantSyncService.syncUser("user_1")).email).toBe(
+      "clerk@test.com",
+    );
 
-      const result = await tenantSyncService.syncOrganization("org_clerk_1");
+    mocks.getUser.mockResolvedValue(
+      clerkUser({
+        emailAddresses: [
+          other,
+          {
+            id: "e1",
+            emailAddress: "boss@test.com",
+            verification: { status: "unverified" },
+          },
+        ],
+      }),
+    );
+    expect((await tenantSyncService.syncUser("user_2")).email).toBe(
+      "user_2@user.clerk",
+    );
+  });
 
-      expect(result).toEqual(existingOrg);
-      expect(mockGetOrganization).not.toHaveBeenCalled();
-      expect(mockOrgCreate).not.toHaveBeenCalled();
-    });
+  it("survives two first requests at the same time", async () => {
+    const users = await Promise.all([
+      tenantSyncService.syncUser("user_1"),
+      tenantSyncService.syncUser("user_1"),
+    ]);
+    expect(users.map((u) => u.id)).toEqual(["user_1", "user_1"]);
+    expect(fake.rows("user")).toHaveLength(1);
+  });
+});
 
-    it("provisions organization from Clerk if not found in DB", async () => {
-      mockOrgFindUnique.mockResolvedValueOnce(null); // by clerkOrgId
-      mockGetOrganization.mockResolvedValueOnce({
-        name: "Acme Corp",
-        slug: "acme-corp",
-        imageUrl: "http://org.png",
-      });
-      mockOrgFindUnique.mockResolvedValueOnce(null); // by slug
-      const newOrg = { id: "internal_org_2", clerkOrgId: "org_clerk_2" };
-      mockOrgCreate.mockResolvedValueOnce(newOrg);
-
-      const result = await tenantSyncService.syncOrganization("org_clerk_2");
-
-      expect(mockGetOrganization).toHaveBeenCalledWith({
-        organizationId: "org_clerk_2",
-      });
-      expect(mockOrgCreate).toHaveBeenCalledWith({
-        data: {
-          clerkOrgId: "org_clerk_2",
-          name: "Acme Corp",
-          slug: "acme-corp",
-          imageUrl: "http://org.png",
-        },
-      });
-      expect(result).toEqual(newOrg);
+describe("syncOrganization", () => {
+  it("creates a missing organization from Clerk", async () => {
+    const org = await tenantSyncService.syncOrganization("org_1");
+    expect(org).toMatchObject({
+      clerkOrgId: "org_1",
+      name: "Acme Corp",
+      slug: "acme",
     });
   });
 
-  describe("syncTenantContext", () => {
-    it("provisions user, organization, and membership seamlessly", async () => {
-      mockUserFindUnique.mockResolvedValueOnce({ id: "user_100" });
-      mockOrgFindUnique.mockResolvedValueOnce({
-        id: "org_100",
-        clerkOrgId: "clerk_org_100",
-      });
-      mockMemberFindFirst.mockResolvedValueOnce(null);
-      mockMemberUpsert.mockResolvedValueOnce({ role: Role.ADMIN });
+  it("never hands an existing tenant to a new Clerk org with the same slug", async () => {
+    const victim = { id: "victim", clerkOrgId: "org_old", slug: "acme" };
+    fake.seed("organization", victim);
+    const org = await tenantSyncService.syncOrganization("org_new", "acme");
+    expect(org.id).not.toBe("victim");
+    expect(org.clerkOrgId).toBe("org_new");
+    expect(org.slug).toMatch(/^acme-[0-9a-f]{8}$/);
+    expect(fake.rows("organization")[0]).toEqual(victim);
+  });
 
-      const result = await tenantSyncService.syncTenantContext({
-        userId: "user_100",
-        orgId: "clerk_org_100",
-        orgRole: "org:admin",
-      });
+  it("survives two first requests at the same time", async () => {
+    const orgs = await Promise.all([
+      tenantSyncService.syncOrganization("org_1"),
+      tenantSyncService.syncOrganization("org_1"),
+    ]);
+    expect(orgs[0].id).toBe(orgs[1].id);
+    expect(fake.rows("organization")).toHaveLength(1);
+  });
 
-      expect(result.user).toEqual({ id: "user_100" });
-      expect(result.organization).toEqual({
-        id: "org_100",
-        clerkOrgId: "clerk_org_100",
-      });
-      expect(result.membership).toEqual({ role: Role.ADMIN });
-    });
+  it("does not bring back a user that Clerk deleted", async () => {
+    mocks.getUser.mockRejectedValue(
+      Object.assign(new Error("not found"), { status: 404 }),
+    );
+    await expect(tenantSyncService.syncUser("user_gone")).rejects.toMatchObject(
+      { statusCode: 403 },
+    );
+    expect(fake.rows("user")).toHaveLength(0);
+  });
+
+  it("does not bring back an organization that Clerk deleted", async () => {
+    mocks.getOrganization.mockRejectedValue(
+      Object.assign(new Error("not found"), { status: 404 }),
+    );
+    await expect(
+      tenantSyncService.syncOrganization("org_1", "acme"),
+    ).rejects.toMatchObject({ statusCode: 403 });
+    expect(fake.rows("organization")).toHaveLength(0);
+  });
+
+  it("still works from the session token while Clerk's API is down", async () => {
+    mocks.getOrganization.mockRejectedValue(new Error("timeout"));
+    expect(
+      (await tenantSyncService.syncOrganization("org_1", "acme")).slug,
+    ).toBe("acme");
+  });
+});
+
+describe("syncMembership", () => {
+  it("writes only when the role changed", async () => {
+    const upsert = vi.spyOn(fake.db.organizationMember, "upsert");
+    const sync = (role: string) =>
+      tenantSyncService.syncMembership("user_1", "tenant", role);
+    expect((await sync("org:admin")).role).toBe(Role.ADMIN);
+    await sync("org:admin");
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect((await sync("org:member")).role).toBe(Role.MEMBER);
+    expect(fake.rows("organizationMember")).toHaveLength(1);
+    upsert.mockRestore();
   });
 });

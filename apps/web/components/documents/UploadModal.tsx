@@ -2,26 +2,35 @@
 
 import React from "react";
 import { X } from "lucide-react";
+import { Modal, ModalClose, ModalTitle } from "@/components/ui/Modal";
+import {
+  isTransferring,
+  type useDocumentUpload,
+} from "@/hooks/useDocumentUpload";
 import { UploadDropzone } from "./UploadDropzone";
+import { UploadList } from "./UploadList";
 
 export function UploadModal({
   onClose,
-  onUploadComplete,
-}: {
-  onClose: () => void;
-  onUploadComplete: () => void;
-}) {
+  uploads,
+  upload,
+  ...actions
+}: { onClose: () => void } & ReturnType<typeof useDocumentUpload>) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="relative w-full max-w-lg mx-4">
-        <button
-          onClick={onClose}
-          className="absolute -top-10 right-0 text-zinc-400 hover:text-white transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
-        <UploadDropzone onUploadComplete={onUploadComplete} />
-      </div>
-    </div>
+    <Modal onClose={onClose} className="max-w-lg pt-10">
+      <ModalTitle className="sr-only">Upload documents</ModalTitle>
+      <ModalClose
+        aria-label="Close"
+        className="absolute top-0 right-0 p-1 text-zinc-400 hover:text-white transition-colors"
+      >
+        <X className="w-5 h-5" />
+      </ModalClose>
+      <UploadDropzone
+        isCompact={uploads.length > 0}
+        activeCount={uploads.filter(isTransferring).length}
+        onUpload={upload}
+      />
+      {uploads.length > 0 && <UploadList uploads={uploads} {...actions} />}
+    </Modal>
   );
 }

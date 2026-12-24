@@ -1,201 +1,250 @@
 import express, { Request, Response } from "express";
+import { randomUUID } from "crypto";
+import { getAuth } from "@clerk/express";
+import { ApiError } from "@google/genai";
+import { z } from "zod";
 import {
   requireAuth,
   injectTenantContext,
 } from "../middleware/auth.middleware.js";
-import { chatService } from "../services/chat.service.js";
+import { rateLimiters } from "../middleware/rateLimit.middleware.js";
+import { validateBody, withoutNul } from "../middleware/validate.js";
 import {
-  GoogleGenerativeAI,
-  GoogleGenerativeAIFetchError,
-} from "@google/generative-ai";
-import { env } from "../config/env.js";
-import { logger } from "../utils/logger.js";
+  chatService,
+  HISTORY_MESSAGES,
+  RETRIEVAL_TOP_K,
+} from "../services/chat.service.js";
+import { conversationService } from "../services/conversation.service.js";
 import { usageService } from "../services/usage.service.js";
+import { aiConfig } from "../config/ai.js";
 import type { RetrievedChunk } from "../types/citation.js";
+import { logger } from "../utils/logger.js";
 
 export const chatRouter = express.Router();
 
-const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
-const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+const NOTHING_FOUND =
+  "I could not find anything about that in your documents. Try rephrasing the question, or check that the right documents are uploaded and indexed.";
+const NOTHING_FOUND_IN_SCOPE =
+  "I could not find anything about that in the documents this chat is limited to. Try rephrasing the question, or choose other documents.";
 
-// Retries up to `maxAttempts` times with exponential backoff, only on 503s
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  maxAttempts = 3,
-  baseDelayMs = 1000,
-): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastError = err;
-      const is503 =
-        (err instanceof GoogleGenerativeAIFetchError && err.status === 503) ||
-        (err instanceof Error && err.message.includes("503"));
+const chatBodySchema = z.object({
+  message: z.string().overwrite(withoutNul).trim().min(1).max(4000),
+  conversationId: z.uuid().optional(),
+  documentIds: z.array(z.uuid()).max(20).optional(),
+});
 
-      if (is503 && attempt < maxAttempts) {
-        const delay = baseDelayMs * Math.pow(2, attempt - 1); // 1s, 2s, 4s
-        logger.warn(
-          `Gemini 503 on attempt ${attempt}/${maxAttempts}, retrying in ${delay}ms`,
-        );
-        await new Promise((r) => setTimeout(r, delay));
-        continue;
-      }
-      throw err; // non-503 or exhausted retries
-    }
+/** The model finished without an answer, for example because it was blocked */
+class NoAnswerError extends Error {}
+
+function describeError(error: unknown) {
+  if (error instanceof NoAnswerError) {
+    return {
+      status: 502,
+      code: "NO_ANSWER",
+      error: "The AI did not return an answer. Try rephrasing your question.",
+    };
   }
-  throw lastError;
-}
-
-/**
- * Builds a numbered context string with source references that the
- * LLM can cite in its answer using [1], [2], etc.
- */
-function buildContextWithSources(chunks: RetrievedChunk[]): string {
-  if (chunks.length === 0) {
-    return "No relevant documents found in the database.";
+  if (error instanceof ApiError && [429, 503].includes(error.status)) {
+    return {
+      status: 503,
+      code: "AI_OVERLOADED",
+      error: "The AI service is overloaded. Please try again in a moment.",
+    };
   }
-
-  return chunks
-    .map((chunk, index) => {
-      const pageInfo =
-        chunk.pageNumber != null ? `, Page ${chunk.pageNumber}` : "";
-      return `[${index + 1}] Source: ${chunk.document.filename}${pageInfo}\n${chunk.content}`;
-    })
-    .join("\n\n---\n\n");
+  return {
+    status: 500,
+    code: "CHAT_FAILED",
+    error: "Something went wrong while answering. Please try again.",
+  };
 }
 
 chatRouter.post(
   "/",
   requireAuth,
   injectTenantContext,
+  rateLimiters.chat,
+  validateBody(chatBodySchema),
   async (req: Request, res: Response): Promise<void> => {
+    const body = req.body as z.infer<typeof chatBodySchema>;
+    const { message } = body;
+    const tenantId = req.tenantId!;
+    const owner = { organizationId: tenantId, userId: getAuth(req).userId! };
+
+    // Stop working on the answer when the reader is gone
+    const disconnected = new AbortController();
+    res.on("close", () => {
+      if (!res.writableFinished) disconnected.abort();
+    });
+
+    // Both throw or answer before the question counts towards the limit
+    const saved = body.conversationId
+      ? await conversationService.find(owner, body.conversationId)
+      : null;
+    const conversationId = saved?.id ?? randomUUID();
+    const history = saved
+      ? await conversationService.recentMessages(
+          owner,
+          conversationId,
+          HISTORY_MESSAGES,
+        )
+      : [];
+
+    // An empty list means the whole workspace. Left out, the chat keeps its own
+    const scope = [...new Set(body.documentIds ?? saved?.documentIds ?? [])];
+    const searchable =
+      scope.length > 0 ? await chatService.findSearchable(tenantId, scope) : [];
+    if (scope.length > 0 && searchable.length === 0) {
+      // Same answer for deleted, unfinished, unknown and other tenants' ids.
+      // Never search the whole workspace instead.
+      res.status(409).json({
+        error:
+          "None of the documents this chat is limited to can be searched. They may have been deleted. Choose other documents or all documents, then ask again.",
+        code: "SCOPE_UNAVAILABLE",
+      });
+      return;
+    }
+
+    let reached: Awaited<ReturnType<typeof usageService.useQuestion>>;
     try {
-      const { message } = req.body;
-      const tenantId = req.tenantId!;
+      reached = await usageService.useQuestion(tenantId, owner.userId);
+    } catch (error) {
+      logger.error({ err: error, tenantId }, "Failed to check usage limits");
+      res.status(503).json({
+        error: "We could not check your usage right now. Please try again.",
+        code: "USAGE_UNAVAILABLE",
+      });
+      return;
+    }
+    if (reached === "USER") {
+      res.status(429).json({
+        error: `You have used all ${usageService.USER_QUERY_LIMIT} of your questions for this month. They count across all your workspaces.`,
+        code: "USER_QUERY_LIMIT",
+      });
+      return;
+    }
+    if (reached === "WORKSPACE") {
+      res.status(429).json({
+        error: `Your workspace has used all ${usageService.QUERY_LIMIT} questions for this month.`,
+        code: "QUERY_LIMIT",
+      });
+      return;
+    }
 
-      if (!message) {
-        res.status(400).json({ error: "Message is required" });
-        return;
+    const send = (event: object) => {
+      if (!res.headersSent) {
+        res.setHeader("Content-Type", "text/event-stream");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
       }
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
 
-      const isAllowed = await usageService.checkAndIncrementQuery(tenantId);
-      if (!isAllowed) {
-        res.status(429).json({
-          error:
-            "Monthly query limit reached. Please upgrade your workspace plan to continue using the AI.",
-        });
-        return;
-      }
+    let answer = "";
+    let chunks: RetrievedChunk[] = [];
+    let failure: unknown;
+    const sendText = (text: string) => {
+      if (!answer) send({ conversationId });
+      answer += text;
+      send({ text });
+    };
 
+    try {
       const retrievalStart = Date.now();
-      const contextChunks = await chatService.retrieveContext(
-        tenantId,
+      const query = await chatService.rewriteQuestion(
+        history,
         message,
-        3,
+        disconnected.signal,
+      );
+      disconnected.signal.throwIfAborted();
+      chunks = await chatService.retrieveContext(
+        tenantId,
+        query,
+        RETRIEVAL_TOP_K,
+        searchable,
       );
       const retrievalTimeMs = Date.now() - retrievalStart;
-
-      const contextText = buildContextWithSources(contextChunks);
-
-      const systemPrompt = `
-        You are a helpful AI assistant for a private organization.
-        Answer the user's question using ONLY the provided context below.
-        If the context does not contain the answer, say "I cannot answer this based on the provided documents."
-        Do not use your general outside knowledge.
-
-        When you use information from a source, cite it using the source number in brackets, e.g. [1], [2].
-        
-        CONTEXT:
-        ${contextText}
-        
-        USER QUESTION:
-        ${message}
-      `;
-
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache, no-transform");
-      res.setHeader("Connection", "keep-alive");
-      res.setHeader("X-Accel-Buffering", "no");
-
-      // Flush headers immediately to start SSE stream connection
-      res.flushHeaders();
-
-      logger.info(`Streaming LLM response for query: "${message}"`);
+      disconnected.signal.throwIfAborted();
 
       const generationStart = Date.now();
-      // Wrap the Gemini call in retry logic
-      const result = await withRetry(() =>
-        model.generateContentStream(systemPrompt),
-      );
-
-      for await (const chunk of result.stream) {
-        const chunkText = chunk.text();
-        res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
-        if (typeof (res as any).flush === "function") {
-          (res as any).flush();
+      if (chunks.length === 0) {
+        sendText(scope.length > 0 ? NOTHING_FOUND_IN_SCOPE : NOTHING_FOUND);
+      } else {
+        const stream = await chatService.streamAnswer(
+          chunks,
+          message,
+          disconnected.signal,
+          history,
+        );
+        for await (const { text } of stream) {
+          disconnected.signal.throwIfAborted();
+          if (text) sendText(text);
         }
+        if (!answer) throw new NoAnswerError();
       }
       const generationTimeMs = Date.now() - generationStart;
 
-      // Send citations as a final SSE event before closing the stream
-      const citations = chatService.formatCitations(contextChunks);
-      res.write(`data: ${JSON.stringify({ citations })}\n\n`);
+      const citations = chatService.formatCitations(chunks);
+      send({ citations });
 
-      // Send retrieval metadata for the Retrieval Inspector
+      // Shown in the Retrieval Inspector
       const avgConfidence =
-        contextChunks.length > 0
-          ? Math.round(
-              (contextChunks.reduce((sum, c) => sum + c.score, 0) /
-                contextChunks.length) *
-                1000,
-            ) / 1000
-          : 0;
+        chunks.reduce((sum, chunk) => sum + chunk.score, 0) /
+        Math.max(chunks.length, 1);
+      send({
+        metadata: {
+          retrievalTimeMs,
+          generationTimeMs,
+          chunksRetrieved: chunks.length,
+          avgConfidence: Math.round(avgConfidence * 1000) / 1000,
+          citationCount: citations.length,
+          embeddingModel: aiConfig.embeddingModel,
+          llmModel: aiConfig.chatModel,
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
 
-      res.write(
-        `data: ${JSON.stringify({
-          metadata: {
-            retrievalTimeMs,
-            generationTimeMs,
-            chunksRetrieved: contextChunks.length,
-            avgConfidence,
-            citationCount: citations.length,
-            embeddingModel: "gemini-embedding-001",
-            llmModel: "gemini-2.5-flash",
-          },
-        })}\n\n`,
-      );
+    // Keep what the reader saw, also when the answer broke off. Before [DONE],
+    // so that a follow-up finds it.
+    if (answer) {
+      try {
+        await conversationService.saveExchange(owner, {
+          conversationId,
+          isNew: !saved,
+          documentIds: scope,
+          question: message,
+          answer,
+          citations: chatService.formatCitations(chunks),
+        });
+      } catch (err) {
+        logger.error({ err, tenantId, conversationId }, "Failed to save chat");
+      }
+    }
 
+    if (disconnected.signal.aborted) return;
+    if (!failure) {
       res.write("data: [DONE]\n\n");
       res.end();
-    } catch (error) {
-      logger.error({ err: error }, "Chat Stream Error");
+      return;
+    }
 
-      const is503 =
-        (error instanceof GoogleGenerativeAIFetchError &&
-          error.status === 503) ||
-        (error instanceof Error && error.message.includes("503"));
+    logger.error({ err: failure, tenantId }, "Chat failed");
+    if (!answer) {
+      await usageService
+        .refundQuestion(tenantId, owner.userId)
+        .catch((err: unknown) => {
+          logger.error({ err, tenantId }, "Failed to refund a question");
+        });
+    }
 
-      if (!res.headersSent) {
-        if (is503) {
-          res.status(503).json({
-            error:
-              "The AI service is temporarily overloaded. Please try again in a moment.",
-          });
-        } else {
-          res.status(500).json({ error: "Failed to process chat message" });
-        }
-      } else {
-        res.write(
-          `data: ${JSON.stringify({
-            error: is503
-              ? "AI service overloaded. Please retry."
-              : "An error occurred during generation.",
-          })}\n\n`,
-        );
-        res.end();
-      }
+    const { status, ...errorBody } = describeError(failure);
+    if (res.headersSent) {
+      send(errorBody);
+      res.end();
+    } else {
+      res.status(status).json(errorBody);
     }
   },
 );

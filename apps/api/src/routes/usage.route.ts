@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from "express";
+import { getAuth } from "@clerk/express";
 import {
   requireAuth,
   injectTenantContext,
@@ -13,12 +14,11 @@ usageRouter.get(
   injectTenantContext,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const tenantId = req.tenantId!;
-      const usage = await usageService.getTenantUsage(tenantId);
-      res.json({
-        usage: usage || { documentCount: 0, queryCount: 0 },
-        limit: 100,
-      });
+      const usage = await usageService.getUsage(
+        req.tenantId!,
+        getAuth(req).userId!,
+      );
+      res.json({ usage, limit: usage.queryLimit });
     } catch (error) {
       next(error);
     }

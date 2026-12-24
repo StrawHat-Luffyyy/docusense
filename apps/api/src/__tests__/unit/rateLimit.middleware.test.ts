@@ -1,134 +1,132 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { Redis } from "ioredis";
+import { randomUUID } from "crypto";
 
-const mockPipelineExec = vi.fn();
-const mockPipeline = {
-  zremrangebyscore: vi.fn().mockReturnThis(),
-  zcard: vi.fn().mockReturnThis(),
-  zadd: vi.fn().mockReturnThis(),
-  expire: vi.fn().mockReturnThis(),
-  exec: mockPipelineExec,
-};
+const redis = vi.hoisted(() => ({ status: "ready", eval: vi.fn() }));
+vi.mock("../../config/redis.js", () => ({ redis }));
 
-vi.mock("../../config/redis.js", () => ({
-  redis: {
-    pipeline: () => mockPipeline,
-  },
-}));
-
-const { rateLimit, resetMemoryFallbackStore } =
+const { rateLimit, resetMemoryFallbackStore, SLIDING_WINDOW_SCRIPT } =
   await import("../../middleware/rateLimit.middleware.js");
 
-describe("rateLimit middleware", () => {
-  let req: any;
-  let res: any;
-  let next: any;
+type Limiter = ReturnType<typeof rateLimit>;
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    resetMemoryFallbackStore();
-    req = {
-      tenantId: "tenant-rl-1",
-      ip: "127.0.0.1",
-    };
-    res = {
-      setHeader: vi.fn(),
-      status: vi.fn().mockReturnThis(),
-      json: vi.fn().mockReturnThis(),
-    };
-    next = vi.fn();
-  });
+async function hit(limiter: Limiter, req: object = { tenantId: "t1" }) {
+  const headers: Record<string, unknown> = {};
+  const res: any = {
+    setHeader: (name: string, value: unknown) => (headers[name] = value),
+    status: vi.fn().mockReturnThis(),
+    json: vi.fn().mockReturnThis(),
+  };
+  const next = vi.fn();
+  await limiter(req as any, res, next);
+  return {
+    passed: next.mock.calls.length === 1,
+    status: res.status.mock.calls[0]?.[0],
+    body: res.json.mock.calls[0]?.[0],
+    headers,
+  };
+}
 
-  describe("standard Redis operation", () => {
-    it("allows request and sets rate limit headers when under limit", async () => {
-      // zcard returns 2 requests in window (limit is 5)
-      mockPipelineExec.mockResolvedValue([
-        [null, 0],
-        [null, 2],
-        [null, 1],
-        [null, 1],
-      ]);
+beforeEach(() => {
+  vi.resetAllMocks();
+  redis.status = "ready";
+  resetMemoryFallbackStore();
+});
+afterEach(() => vi.useRealTimers());
 
-      const limiter = rateLimit({ windowSec: 60, maxRequests: 5 });
-      await limiter(req, res, next);
-
-      expect(res.setHeader).toHaveBeenCalledWith("X-RateLimit-Limit", 5);
-      expect(res.setHeader).toHaveBeenCalledWith("X-RateLimit-Remaining", 2); // 5 - 2 - 1
-      expect(next).toHaveBeenCalledTimes(1);
-      expect(res.status).not.toHaveBeenCalled();
-    });
-
-    it("rejects request with 429 and Retry-After when at or over limit", async () => {
-      // zcard returns 5 requests in window (limit is 5)
-      mockPipelineExec.mockResolvedValue([
-        [null, 0],
-        [null, 5],
-        [null, 1],
-        [null, 1],
-      ]);
-
-      const limiter = rateLimit({ windowSec: 60, maxRequests: 5 });
-      await limiter(req, res, next);
-
-      expect(res.setHeader).toHaveBeenCalledWith("Retry-After", 30);
-      expect(res.status).toHaveBeenCalledWith(429);
-      expect(res.json).toHaveBeenCalledWith({
-        error: "Too many requests. Please slow down.",
-        retryAfter: 30,
-      });
-      expect(next).not.toHaveBeenCalled();
+describe("with Redis", () => {
+  it("lets a request through and reports what is left", async () => {
+    redis.eval.mockResolvedValue([1, 3, 0]);
+    const result = await hit(rateLimit({ windowSec: 60, maxRequests: 5 }));
+    expect(result.passed).toBe(true);
+    expect(result.headers).toMatchObject({
+      "X-RateLimit-Limit": 5,
+      "X-RateLimit-Remaining": 2,
     });
   });
 
-  describe("Redis failure & fallback behavior", () => {
-    it("activates in-memory fallback when Redis fails, allowing under-limit requests", async () => {
-      mockPipelineExec.mockRejectedValue(new Error("Redis connection refused"));
-
-      const limiter = rateLimit({ windowSec: 60, maxRequests: 3 });
-      await limiter(req, res, next);
-
-      expect(next).toHaveBeenCalledTimes(1);
-      expect(res.status).not.toHaveBeenCalled();
+  it("answers 429 with the time until a slot frees", async () => {
+    redis.eval.mockResolvedValue([0, 5, 12_300]);
+    const result = await hit(rateLimit({ windowSec: 60, maxRequests: 5 }));
+    expect(result.passed).toBe(false);
+    expect(result.status).toBe(429);
+    expect(result.headers["Retry-After"]).toBe(13);
+    expect(result.body).toEqual({
+      error: "Too many requests. Please slow down.",
+      code: "RATE_LIMITED",
+      retryAfter: 13,
     });
+  });
 
-    it("in-memory fallback enforces rate limit when exceeded during Redis failure", async () => {
-      mockPipelineExec.mockRejectedValue(new Error("Redis connection lost"));
+  it("checks and adds in a single script call, keyed by tenant before IP", async () => {
+    redis.eval.mockResolvedValue([1, 1, 0]);
+    const limiter = rateLimit({ windowSec: 60, maxRequests: 5, prefix: "p" });
+    await hit(limiter, { tenantId: "t1", ip: "1.1.1.1" });
+    await hit(limiter, { ip: "1.1.1.1" });
+    expect(redis.eval.mock.calls.map((call) => call[2])).toEqual([
+      "p:t1",
+      "p:1.1.1.1",
+    ]);
+  });
+});
 
+describe("without Redis", () => {
+  it.each(["not ready", "failing"])(
+    "limits in memory when Redis is %s",
+    async (kind) => {
+      if (kind === "not ready") redis.status = "reconnecting";
+      else redis.eval.mockRejectedValue(new Error("lost"));
       const limiter = rateLimit({ windowSec: 60, maxRequests: 2 });
+      expect((await hit(limiter)).passed).toBe(true);
+      expect((await hit(limiter)).passed).toBe(true);
+      expect((await hit(limiter)).status).toBe(429);
+      expect((await hit(limiter, { tenantId: "t2" })).passed).toBe(true);
+      // A command on a broken connection would never answer
+      if (kind === "not ready") expect(redis.eval).not.toHaveBeenCalled();
+    },
+  );
 
-      // Request 1: allowed
-      await limiter(req, res, next);
-      expect(next).toHaveBeenCalledTimes(1);
+  it("does not extend a block while the client keeps trying", async () => {
+    vi.useFakeTimers();
+    redis.status = "end";
+    const limiter = rateLimit({ windowSec: 60, maxRequests: 1 });
+    expect((await hit(limiter)).passed).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(10_000);
+      expect((await hit(limiter)).status).toBe(429);
+    }
+    vi.advanceTimersByTime(10_000);
+    expect((await hit(limiter)).passed).toBe(true);
+  });
 
-      // Request 2: allowed
-      await limiter(req, res, next);
-      expect(next).toHaveBeenCalledTimes(2);
+  it("refuses requests when failClosed is set", async () => {
+    redis.status = "end";
+    const result = await hit(
+      rateLimit({ windowSec: 60, maxRequests: 1, failClosed: true }),
+    );
+    expect(result.status).toBe(503);
+    expect(result.passed).toBe(false);
+  });
+});
 
-      // Request 3: exceeded -> 429
-      await limiter(req, res, next);
-      expect(res.status).toHaveBeenCalledWith(429);
-      expect(res.json).toHaveBeenCalledWith(
-        expect.objectContaining({
-          error: "Too many requests. Please slow down.",
-        }),
-      );
-      expect(next).toHaveBeenCalledTimes(2); // not incremented
-    });
-
-    it("strictly fails closed (503) if failClosed option is true", async () => {
-      mockPipelineExec.mockRejectedValue(new Error("Redis connection refused"));
-
-      const limiter = rateLimit({
-        windowSec: 60,
-        maxRequests: 10,
-        failClosed: true,
-      });
-      await limiter(req, res, next);
-
-      expect(res.status).toHaveBeenCalledWith(503);
-      expect(res.json).toHaveBeenCalledWith({
-        error: "Service temporarily unavailable. Rate limiter offline.",
-      });
-      expect(next).not.toHaveBeenCalled();
-    });
+// Runs the script for real, e.g. TEST_REDIS_URL=redis://localhost:6379
+describe.skipIf(!process.env.TEST_REDIS_URL)("script on a real Redis", () => {
+  it("is atomic, ignores rejected requests and frees slots", async () => {
+    const client = new Redis(process.env.TEST_REDIS_URL!);
+    const key = `test:rl:${randomUUID()}`;
+    const run = (now: number) =>
+      client.eval(SLIDING_WINDOW_SCRIPT, 1, key, now, 1000, 3, randomUUID());
+    try {
+      const results = (await Promise.all(
+        Array.from({ length: 10 }, () => run(5000)),
+      )) as number[][];
+      expect(results.filter(([allowed]) => allowed === 1)).toHaveLength(3);
+      expect(await run(5400)).toEqual([0, 3, 600]);
+      expect(await run(6000)).toEqual([1, 1, 0]);
+      expect(await client.pttl(key)).toBeGreaterThan(0);
+    } finally {
+      await client.del(key);
+      await client.quit();
+    }
   });
 });

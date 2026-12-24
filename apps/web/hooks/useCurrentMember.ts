@@ -1,28 +1,12 @@
-import { useOrganization } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
 
+/**
+ * What the signed-in user may do in the active organization. The API reads the
+ * same role from the session token and has the final say.
+ */
 export function useCurrentMember() {
-  const { membership, isLoaded } = useOrganization();
-  if (!isLoaded) {
-    return null;
-  }
-  const role = membership?.role;
-  const roleLower = (role || "").toLowerCase();
-
-  const isOwner =
-    roleLower === "org:admin:owner" ||
-    roleLower === "org:creator" ||
-    roleLower === "org:owner" ||
-    roleLower.includes("owner") ||
-    roleLower.includes("creator");
-
-  const isAdmin = isOwner || role === "org:admin";
-  const isMember = role === "org:member";
-
+  const { orgRole } = useAuth();
   return {
-    isLoaded,
-    isOwner,
-    isAdmin,
-    isMember,
-    role,
+    canManageDocuments: /^(org:)?(admin|owner|creator)$/i.test(orgRole ?? ""),
   };
 }

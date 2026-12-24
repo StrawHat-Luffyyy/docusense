@@ -190,7 +190,10 @@ describe("Chat Flow — Integration", () => {
     await chatService.retrieveContext(TENANT_ID, "test query");
 
     // The embedding service should have been called
-    expect(mockCreateEmbeddings).toHaveBeenCalledWith(["test query"]);
+    expect(mockCreateEmbeddings).toHaveBeenCalledWith(
+      ["test query"],
+      "RETRIEVAL_QUERY",
+    );
 
     // Pinecone query should include the vector
     expect(mockQuery).toHaveBeenCalledWith(

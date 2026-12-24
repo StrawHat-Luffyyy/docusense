@@ -1,33 +1,15 @@
-import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { env } from "../src/config/env.js";
+import { resolveDatabaseSsl } from "../src/config/databaseSsl.js";
 import { logger } from "../src/utils/logger.js";
 
-if (!process.env.DATABASE_URL) {
-  throw new Error("DATABASE_URL environment variable is not set");
-}
-
-const isRemoteDb =
-  process.env.NODE_ENV === "production" ||
-  Boolean(process.env.RENDER) ||
-  process.env.DATABASE_URL.includes("render.com") ||
-  process.env.DATABASE_URL.includes("sslmode=") ||
-  (!process.env.DATABASE_URL.includes("localhost") &&
-    !process.env.DATABASE_URL.includes("127.0.0.1"));
-
 const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL,
+  ...resolveDatabaseSsl(env.DATABASE_URL, env),
   max: 1,
   min: 0,
   connectionTimeoutMillis: 30_000,
   idleTimeoutMillis: 30_000,
-  ...(isRemoteDb
-    ? {
-        ssl: {
-          rejectUnauthorized: false,
-        },
-      }
-    : {}),
 });
 
 const prisma = new PrismaClient({ adapter });
