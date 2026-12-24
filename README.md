@@ -325,6 +325,15 @@ flowchart LR
 3. **Batch embeddings**: `batchEmbedContents` embeds 90 chunks per call. The free tier allows 100 per minute, so a long document waits for the limit and goes on (about a minute per 90 chunks), and 10 per minute stay free for questions
 4. **Streaming**: Native `generateContentStream` for real-time SSE delivery
 
+**Limits of the free tier** (embeddings, read from Gemini's own error messages in December 2026):
+
+| Limit      | Value                                                     | When it is reached                                                  |
+| ---------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| Per minute | 100 chunks or questions                                   | Documents wait and go on. Questions retry for a few seconds         |
+| Per day    | 1,000 chunks or questions, reset at midnight Pacific time | Documents fail with "Please try again tomorrow". Questions fail too |
+
+Both count for the whole Google project, so all workspaces share them. 1,000 chunks are about 250 full pages. Progress is not saved, so a document with more than 1,000 chunks cannot finish on the free tier.
+
 ### Why 1000-char chunks with 200 overlap?
 
 - **1000 chars** (~250 tokens): Balances retrieval precision with context coherence
