@@ -51,6 +51,16 @@ describe("env", () => {
     expect(await hops({ TRUST_PROXY_HOPS: "3" })).toBe(3);
   });
 
+  it("lets local pages call the API only outside production", async () => {
+    vi.stubEnv("ALLOW_ORIGINS", undefined);
+    const origins = async (NODE_ENV: string) =>
+      (await load({ NODE_ENV, FRONTEND_URL: "" })).allowedOrigins;
+    expect(await origins("production")).toEqual([
+      "https://docusense-web-ten.vercel.app",
+    ]);
+    expect(await origins("development")).toEqual(["http://localhost:3000"]);
+  });
+
   it("builds the origin list from the environment", async () => {
     const { allowedOrigins } = await load({
       NODE_ENV: "production",

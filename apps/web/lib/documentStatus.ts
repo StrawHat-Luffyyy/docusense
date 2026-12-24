@@ -4,7 +4,7 @@ export const STATUS_STYLES: Record<DocumentStatus, string> = {
   INDEXED: "bg-success/15 text-success",
   PROCESSING: "bg-warning/15 text-warning",
   PENDING: "bg-muted text-muted-foreground",
-  FAILED: "bg-destructive/15 text-destructive",
+  FAILED: "bg-destructive/10 text-destructive",
   DELETED: "bg-muted text-muted-foreground",
 };
 

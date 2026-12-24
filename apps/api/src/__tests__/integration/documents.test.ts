@@ -446,6 +446,71 @@ describe("upload and process", () => {
   });
 });
 
+describe("monthly document limit", () => {
+  const PROCESS = `/api/documents/${DOC}/process`;
+  const useUp = () =>
+    fake.seed("tenantUsage", { tenantId: TENANT, processedCount: 50 });
+
+  it("refuses an upload before anything is stored", async () => {
+    useUp();
+    const res = await request(app).post("/api/documents/upload/init").send({
+      filename: "a.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 10,
+    });
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe("DOCUMENT_LIMIT");
+    expect(fake.rows("document")).toEqual([]);
+    expect(mocks.s3.createPresignedPutUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not start a document that arrives too late, and says why", async () => {
+    useUp();
+    seedDocument({ status: "PENDING" });
+    const res = await request(app).post(PROCESS);
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe("DOCUMENT_LIMIT");
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(storedDocument()).toMatchObject({
+      status: "FAILED",
+      processingError: expect.stringContaining("all 50 documents"),
+      countedAt: null,
+    });
+
+    // Next month it can be started, and counts then
+    usage().periodStart = new Date(0);
+    expect((await request(app).post(PROCESS)).status).toBe(202);
+    expect(usage().processedCount).toBe(1);
+  });
+
+  it("counts a document once, however often it is tried again", async () => {
+    seedDocument({ status: "PENDING" });
+    mocks.enqueue.mockRejectedValueOnce(new Error("queue down"));
+    expect((await request(app).post(PROCESS)).status).toBe(503);
+    expect((await request(app).post(PROCESS)).status).toBe(202);
+    expect(usage().processedCount).toBe(1);
+  });
+
+  it("counts a file that first arrived with the wrong size", async () => {
+    // Otherwise a FAILED document would be a way around the limit
+    seedDocument({ status: "PENDING" });
+    mocks.s3.getObjectSize.mockResolvedValueOnce(5);
+    expect((await request(app).post(PROCESS)).status).toBe(400);
+    expect((await request(app).post(PROCESS)).status).toBe(202);
+    expect(usage().processedCount).toBe(1);
+  });
+
+  it("does not give a document back when it is deleted", async () => {
+    seedDocument({ status: "PENDING" });
+    await request(app).post(PROCESS);
+    storedDocument().status = "INDEXED";
+    expect((await request(app).delete(`/api/documents/${DOC}`)).status).toBe(
+      200,
+    );
+    expect(usage().processedCount).toBe(1);
+  });
+});
+
 describe("delete", () => {
   const remove = () => request(app).delete(`/api/documents/${DOC}`);
   const seedChunks = () => {

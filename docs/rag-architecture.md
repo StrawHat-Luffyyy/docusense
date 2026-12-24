@@ -14,7 +14,7 @@ How DocuSense turns uploaded documents (PDF, Word and plain text) into answers w
 8. [Prompt](#prompt)
 9. [Streaming protocol](#streaming-protocol)
 10. [Citations](#citations)
-11. [Usage limit](#usage-limit)
+11. [Usage limits](#usage-limits)
 12. [Measuring retrieval quality](#measuring-retrieval-quality)
 13. [Known limits](#known-limits)
 
@@ -218,9 +218,19 @@ interface Citation {
 
 Every entry in `citations` is a real chunk that was given to the model. The model decides which numbers it writes, so an answer can still cite the wrong source, cite a number that does not exist, or state something the source does not say. Readers should check the source for anything important.
 
-## Usage limit
+## Usage limits
 
-Each organization can ask 100 questions per UTC month. One SQL statement resets the count in a new month, checks the limit and adds the question, so parallel requests cannot get past it. A question that fails before any answer text is given back. A question that finds nothing, or that the reader cancels, still counts.
+All limits are per UTC month and are set in `apps/api/src/services/usage.service.ts`:
+
+| Limit         | Value | Counts                                                     |
+| ------------- | ----- | ---------------------------------------------------------- |
+| Per workspace | 100   | Questions of all members                                   |
+| Per person    | 100   | Questions in all of their workspaces together              |
+| Per workspace | 50    | Documents, when their processing starts for the first time |
+
+Each count goes up in one SQL statement that also checks the limit, so parallel requests cannot get past it. A question counts for the person and the workspace in one transaction, or for neither. A question that fails before any answer text is given back. A question that finds nothing, or that the reader cancels, still counts.
+
+Trying a document again is free. Deleting one does not give it back, because the cost was in processing it. When the limit is reached, `/upload/init` refuses before anything is uploaded. A file that was already on its way becomes `FAILED` and can be started next month.
 
 ## Measuring retrieval quality
 

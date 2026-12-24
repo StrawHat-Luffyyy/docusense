@@ -80,6 +80,13 @@ export function makeConversation(
 
 export const emptyAnalytics: AnalyticsData = {
   knowledgeBase: { totalChunks: 0, storageUsedBytes: 0, statusBreakdown: {} },
-  usage: { queryCount: 0, queryLimit: 100 },
+  usage: {
+    queryCount: 0,
+    queryLimit: 100,
+    userQueryCount: 0,
+    userQueryLimit: 100,
+    processedCount: 0,
+    documentLimit: 50,
+  },
   activityFeed: [],
 };

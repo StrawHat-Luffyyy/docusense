@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from "express";
+import { getAuth } from "@clerk/express";
 import {
   requireAuth,
   injectTenantContext,
@@ -72,7 +73,7 @@ analyticsRouter.get(
           }),
 
           // Usage stats
-          usageService.getTenantUsage(tenantId),
+          usageService.getUsage(tenantId, getAuth(req).userId!),
         ]);
 
       // Build status breakdown map
@@ -128,11 +129,7 @@ analyticsRouter.get(
           chunkingStrategy: "Recursive text splitting (page-aware)",
           vectorDimensions: aiConfig.embeddingDimensions,
         },
-        usage: {
-          queryCount: usage.queryCount,
-          documentCount: usage.documentCount,
-          queryLimit: usage.queryLimit,
-        },
+        usage,
         activityFeed,
       });
     } catch (error) {

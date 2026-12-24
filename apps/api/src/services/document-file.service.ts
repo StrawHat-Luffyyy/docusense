@@ -31,6 +31,23 @@ const UNKNOWN_TYPE = {
   canShow: false,
 };
 
+/**
+ * The name people see: as they wrote it, on one line. Left out are path
+ * separators and invisible characters, which can turn text around to disguise
+ * an extension or carry text that only the AI reads. Two of those stay: Hindi,
+ * Persian and emoji need the (non-)joiner.
+ */
+export function displayName(filename: string): string {
+  return (
+    filename
+      .normalize("NFC")
+      .slice(0, 255)
+      .replace(/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}/\\]|(?![\u200C\u200D])\p{Cf}/gu, "_")
+      // Nothing that anyone could see or click
+      .replace(/^[\s.\p{Default_Ignorable_Code_Point}]*$/u, "_")
+  );
+}
+
 /** Header value with the real name for browsers and an ASCII one for the rest. */
 export function contentDisposition(
   type: "inline" | "attachment",

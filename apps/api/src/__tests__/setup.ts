@@ -22,6 +22,9 @@ process.env.GEMINI_API_KEY = "test-gemini-key";
 process.env.PINECONE_API_KEY = "test-pinecone-key";
 process.env.PINECONE_INDEX = "test-index";
 
+// config/env.ts would fill every gap with the real settings of the developer
+vi.mock("dotenv", () => ({ config: vi.fn() }));
+
 // Mock the logger to prevent noisy output during tests. It stays a real (silent)
 // pino instance underneath because pino-http needs one to build the app.
 vi.mock("../utils/logger.js", async () => {

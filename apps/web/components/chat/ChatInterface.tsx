@@ -139,7 +139,7 @@ export default function ChatInterface({
             {...composer}
           />
           <div className="mt-2 text-center">
-            <p className="text-[10px] text-zinc-500 font-medium">
+            <p className="text-[10px] text-zinc-400 font-medium">
               DocuSense AI can make mistakes. Verify important information with
               the source citations.
             </p>

@@ -22,7 +22,8 @@ export function Modal({
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
+        {/* The dashboard is dark in both themes, and this renders outside it */}
+        <Dialog.Overlay className="dark [color-scheme:dark] fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
           <Dialog.Content
             className={`relative m-auto w-full outline-none ${className}`}
             onCloseAutoFocus={(event) => {

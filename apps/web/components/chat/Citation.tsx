@@ -67,7 +67,7 @@ export function Citation(props: CitationProps) {
             <span>[{number}]</span>
             <span className="max-w-[120px] truncate">{documentName}</span>
             {pageNumber != null && (
-              <span className="text-indigo-400/60">p.{pageNumber}</span>
+              <span className="text-indigo-300/80">p.{pageNumber}</span>
             )}
           </button>
         )}

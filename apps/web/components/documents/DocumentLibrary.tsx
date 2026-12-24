@@ -80,7 +80,7 @@ export function DocumentLibrary({
 
       <div className="flex-1 overflow-y-auto px-3 py-3">
         {documents.isPending && (
-          <p className="text-sm text-zinc-500 text-center mt-10">
+          <p className="text-sm text-zinc-400 text-center mt-10">
             Loading workspace...
           </p>
         )}

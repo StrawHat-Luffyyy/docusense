@@ -129,7 +129,7 @@ export function UploadDropzone({
             {DETAILS.map(([label, value]) => (
               <div
                 key={label}
-                className="flex items-center justify-between text-xs text-zinc-500 px-3 py-2 rounded-lg bg-zinc-900/50 border border-zinc-800/50"
+                className="flex items-center justify-between text-xs text-zinc-400 px-3 py-2 rounded-lg bg-zinc-900/50 border border-zinc-800/50"
               >
                 <span>{label}</span>
                 <span className="font-mono font-medium text-zinc-400">
@@ -139,7 +139,7 @@ export function UploadDropzone({
             ))}
           </div>
           <div className="mt-4 text-left w-full max-w-sm">
-            <p className="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold mb-2 px-1">
+            <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold mb-2 px-1">
               Automatic Processing
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -151,7 +151,7 @@ export function UploadDropzone({
               ].map((step) => (
                 <span
                   key={step}
-                  className="text-[10px] text-zinc-500 px-2 py-1 rounded-md bg-zinc-900/50 border border-zinc-800/50"
+                  className="text-[10px] text-zinc-400 px-2 py-1 rounded-md bg-zinc-900/50 border border-zinc-800/50"
                 >
                   {step}
                 </span>

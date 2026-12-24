@@ -31,7 +31,7 @@ export function RetrievalInspector({
         type="button"
         aria-expanded={isExpanded}
         onClick={() => setIsExpanded(!isExpanded)}
-        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-300 transition-colors"
+        className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
       >
         <BarChart3 className="w-3 h-3" />
         Retrieval Inspector
@@ -42,7 +42,7 @@ export function RetrievalInspector({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {stats.map(([label, value]) => (
               <div key={label}>
-                <p className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider">
+                <p className="text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
                   {label}
                 </p>
                 <p className="text-sm font-bold text-zinc-200 tabular-nums">
@@ -54,7 +54,7 @@ export function RetrievalInspector({
           <div className="mt-3 pt-3 border-t border-white/5 flex flex-wrap gap-3">
             {details.map(([label, value]) => (
               <div key={label} className="flex items-center gap-1.5">
-                <span className="text-[10px] text-zinc-500">{label}:</span>
+                <span className="text-[10px] text-zinc-400">{label}:</span>
                 <span className="text-[10px] font-mono font-medium text-zinc-300 bg-white/5 px-1.5 py-0.5 rounded">
                   {value}
                 </span>

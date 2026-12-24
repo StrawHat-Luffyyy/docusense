@@ -13,6 +13,7 @@ const UNIQUE: Record<string, string[][]> = {
   document: [["id"], ["sharingToken"]],
   documentChunk: [["id"]],
   tenantUsage: [["id"], ["tenantId"]],
+  userUsage: [["userId"]],
   conversation: [["id"]],
   message: [["id"]],
 };
@@ -28,8 +29,15 @@ const DEFAULTS: Record<string, Row> = {
     chunkCount: null,
     processingError: null,
     indexedAt: null,
+    countedAt: null,
   },
-  tenantUsage: { queryCount: 0, documentCount: 0 },
+  tenantUsage: {
+    queryCount: 0,
+    documentCount: 0,
+    processedCount: 0,
+    periodStart: new Date(),
+  },
+  userUsage: { queryCount: 0, periodStart: new Date() },
   conversation: { documentIds: [] },
   message: { citations: null },
 };
@@ -54,6 +62,7 @@ export function createFakeDb() {
       if ("in" in want) return want.in.includes(value);
       if ("not" in want) return value !== want.not;
       if ("gt" in want) return value > want.gt;
+      if ("gte" in want) return value >= want.gte;
       if ("lt" in want) return value < want.lt;
       throw new Error(`fakeDb: unsupported filter on ${key}`);
     });
@@ -95,6 +104,7 @@ export function createFakeDb() {
       if (name === "user") {
         remove("organizationMember", { userId: id });
         remove("conversation", { userId: id });
+        remove("userUsage", { userId: id });
       }
       if (name === "conversation") remove("message", { conversationId: id });
       if (name === "document") remove("documentChunk", { documentId: id });
@@ -159,9 +169,17 @@ export function createFakeDb() {
         )
           .slice(0, take)
           .map((r) => pick(r, select, include)),
-      createMany: async ({ data }: Row) => {
-        for (const row of data) await create({ data: row });
-        return { count: data.length };
+      createMany: async ({ data, skipDuplicates }: Row) => {
+        let count = 0;
+        for (const row of data) {
+          try {
+            await create({ data: row });
+            count++;
+          } catch (error) {
+            if (!skipDuplicates) throw error;
+          }
+        }
+        return { count };
       },
       count: async ({ where }: Row = {}) =>
         tables[name].filter((r) => matches(r, where)).length,
@@ -195,8 +213,17 @@ export function createFakeDb() {
   };
 
   const db: any = {
-    $transaction: async (work: any) =>
-      typeof work === "function" ? work(db) : Promise.all(work),
+    /** Undoes everything on an error, also what ran in parallel meanwhile. */
+    $transaction: async (work: any) => {
+      if (typeof work !== "function") return Promise.all(work);
+      const before = structuredClone(tables);
+      try {
+        return await work(db);
+      } catch (error) {
+        Object.assign(tables, before);
+        throw error;
+      }
+    },
   };
   for (const name of Object.keys(UNIQUE)) db[name] = model(name);
 

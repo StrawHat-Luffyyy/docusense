@@ -146,6 +146,31 @@ describe.skipIf(!settings)("chats and usage", () => {
     expect(await queryCount(ann)).toBe(1);
   }, 60_000);
 
+  it("limits a person across workspaces, and counts nothing for a refused question", async () => {
+    const [one, two] = await Promise.all([newWorkspace(), newWorkspace()]);
+    const userId = `user_${randomUUID()}`;
+    const inOne = stack.as({ userId, orgId: one.orgId });
+    const inTwo = stack.as({ userId, orgId: two.orgId });
+    await inOne.ask("Vacation?");
+    await stack.sql.query(
+      `UPDATE "UserUsage" SET "queryCount" = 95 WHERE "userId" = $1`,
+      [userId],
+    );
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        (i % 2 ? inOne : inTwo).ask("Vacation?"),
+      ),
+    );
+    expect(results.filter((r) => r.isDone)).toHaveLength(5);
+    const refused = results.filter((r) => r.status === 429);
+    expect(refused).toHaveLength(15);
+    expect(refused[0].body.code).toBe("USER_QUERY_LIMIT");
+    // The workspaces only paid for the answers, and others can go on
+    const counts = await Promise.all([queryCount(inOne), queryCount(inTwo)]);
+    expect(counts[0] + counts[1]).toBe(1 + 5);
+    expect((await one.ann.ask("Vacation?")).isDone).toBe(true);
+  }, 60_000);
+
   it("gives a question back when no answer came", async () => {
     const { ann } = await newWorkspace();
     const overloaded = await ann.ask("Vacation? #overloaded");
@@ -154,7 +179,10 @@ describe.skipIf(!settings)("chats and usage", () => {
       body: { code: "AI_OVERLOADED" },
     });
     const noAnswer = await ann.ask("Vacation? #noanswer");
-    expect(noAnswer).toMatchObject({ status: 502, body: { code: "NO_ANSWER" } });
+    expect(noAnswer).toMatchObject({
+      status: 502,
+      body: { code: "NO_ANSWER" },
+    });
     expect(await queryCount(ann)).toBe(0);
     const list = await ann.call("GET", "/api/conversations");
     expect(list.body.conversations).toEqual([]);

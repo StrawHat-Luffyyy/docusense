@@ -12,8 +12,10 @@ import {
   MAX_FILE_BYTES,
   UPLOAD_PREFIX,
 } from "../services/extract.types.js";
+import { displayName } from "../services/document-file.service.js";
 import { failLostDocuments } from "../services/lost-documents.service.js";
 import { s3Service } from "../services/s3.service.js";
+import { usageService } from "../services/usage.service.js";
 import { pineconeService } from "../services/pinecone.service.js";
 import { db } from "../config/database.js";
 import type { Prisma } from "../generated/prisma/client.js";
@@ -25,6 +27,10 @@ import { AppError } from "../middleware/errorHandler.js";
 import { logger } from "../utils/logger.js";
 
 export const documentsRouter = express.Router();
+
+const DOCUMENT_LIMIT_MESSAGE = `Your workspace has used all ${usageService.DOCUMENT_LIMIT} documents for this month. You can add more next month.`;
+const documentLimitReached = () =>
+  new AppError(429, DOCUMENT_LIMIT_MESSAGE, "DOCUMENT_LIMIT");
 
 const uploadInitSchema = z.object({
   filename: z
@@ -76,7 +82,11 @@ documentsRouter.post(
         typeof uploadInitSchema
       >;
       const tenantId = req.tenantId!;
+      if (!(await usageService.hasRoomForDocument(tenantId))) {
+        throw documentLimitReached();
+      }
       const documentId = randomUUID();
+      // Only for the storage key. People see displayName().
       const sanitizedFilename = filename
         .replace(/[^a-zA-Z0-9.-]/g, "_")
         // Storage and browsers read "." and ".." as a path, not as a name
@@ -93,7 +103,7 @@ documentsRouter.post(
         db.document.create({
           data: {
             id: documentId,
-            filename: sanitizedFilename,
+            filename: displayName(filename),
             mimeType: contentType,
             sizeBytes,
             storageKey,
@@ -183,15 +193,41 @@ documentsRouter.post(
         throw new AppError(400, error, "FILE_SIZE_MISMATCH");
       }
 
-      const claimed = await db.document.updateMany({
-        where: startable,
-        data: {
-          status: "PROCESSING",
-          processingError: null,
-          storageKey: finalKey,
-        },
-      });
-      if (claimed.count === 0) throw alreadyStarted;
+      const limitReached = documentLimitReached();
+      try {
+        const isClaimed = await db.$transaction(async (tx) => {
+          const { count } = await tx.document.updateMany({
+            where: startable,
+            data: {
+              status: "PROCESSING",
+              processingError: null,
+              storageKey: finalKey,
+            },
+          });
+          if (count === 0) return false;
+          // Only the first start of a document counts
+          const first = await tx.document.updateMany({
+            where: { id, countedAt: null },
+            data: { countedAt: new Date() },
+          });
+          if (
+            first.count > 0 &&
+            !(await usageService.useDocument(tx, document.organizationId))
+          ) {
+            throw limitReached; // Undoes the claim
+          }
+          return true;
+        });
+        if (!isClaimed) throw alreadyStarted;
+      } catch (error) {
+        if (error === limitReached) {
+          await db.document.updateMany({
+            where: startable,
+            data: { status: "FAILED", processingError: DOCUMENT_LIMIT_MESSAGE },
+          });
+        }
+        throw error;
+      }
 
       let isCopied = false;
       try {
