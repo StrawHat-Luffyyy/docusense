@@ -33,13 +33,33 @@ const TOO_MUCH_TEXT =
  */
 const chunkId = (documentId: string, index: number) => `${documentId}_${index}`;
 
-async function download(storageKey: string): Promise<Buffer> {
+let lastRead: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one read at a time. Reading takes the most memory of all steps, up to
+ * 300 MB, and two at once do not fit into a server with 512 MB.
+ */
+function readAlone<T>(read: () => Promise<T>): Promise<T> {
+  const result = lastRead.then(read);
+  // Keeps only the end of the read, not the text of the whole document
+  lastRead = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+
+async function download(storageKey: string, mimeType: string): Promise<Buffer> {
   const tooLarge = "This file is larger than the 50 MB limit.";
 
   // The size in the database is only what the browser claimed
   const size = await s3Service.getObjectSize(storageKey);
   if (size === null) throw new DocumentError(FILE_MISSING_MESSAGE);
   if (size > MAX_FILE_BYTES) throw new DocumentError(tooLarge);
+  // A character takes at most 3 bytes, so this is too much without looking
+  if (mimeType === FILE_TYPES.txt && size > 3 * MAX_CHARACTERS) {
+    throw new DocumentError(TOO_MUCH_TEXT);
+  }
 
   const file = await s3Service.getObjectBuffer(storageKey);
   // The upload link stays valid for a while, so the file may have changed
@@ -111,9 +131,11 @@ export async function processDocument(job: Job<IngestionJob>): Promise<void> {
     );
     await db.documentChunk.deleteMany({ where: { documentId } });
 
-    const { pages, hasPageNumbers } = await extractText(
-      await download(storageKey),
-      document.mimeType,
+    const { pages, hasPageNumbers } = await readAlone(async () =>
+      extractText(
+        await download(storageKey, document.mimeType),
+        document.mimeType,
+      ),
     );
     const characters = pages.reduce((sum, page) => sum + page.length, 0);
     if (characters > MAX_CHARACTERS) {

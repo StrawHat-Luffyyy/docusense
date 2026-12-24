@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { createRequire } from "module";
 import { readFileSync } from "fs";
 import path from "path";
+import type { Worker } from "worker_threads";
 import { chunkingService } from "../../services/chunking.service.js";
 import { readInThread } from "../../services/extract-thread.js";
 import { extractPdfPages } from "../../services/pdf.service.js";
@@ -96,6 +97,26 @@ describe("extractPdfPages", () => {
 
     expect(pages.map((page) => `\n\n${page}`).join("")).toBe(text);
   });
+
+  it.each([
+    ["the text", { heapMb: 192, buffersMb: 200 }],
+    ["the failure of a stopped thread", { heapMb: 192, buffersMb: 0 }],
+    ["the failure of a full heap", { heapMb: 8, buffersMb: 200 }],
+  ])(
+    "returns %s only when the thread and its memory are gone",
+    async (_name, limits) => {
+      let thread: Worker | undefined;
+      process.once("worker", (worker) => (thread = worker));
+      const file = sample("04-valid.pdf");
+      await readInThread(
+        "extract-pdf.thread",
+        { file, maxPages: 100, maxCharacters: 1_000_000 },
+        { ...limits, timeoutMs: 60_000 },
+      );
+      // Node gives a thread this number when it has ended
+      expect(thread?.threadId).toBe(-1);
+    },
+  );
 
   it("reports a damaged file", async () => {
     expect(await extractPdfPages(sample("03-invalid.pdf"))).toMatchObject({
