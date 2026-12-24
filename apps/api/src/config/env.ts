@@ -13,7 +13,7 @@ const envSchema = z.object({
     .default("development"),
   PORT: z.coerce.number().default(4000),
   /** Comma-separated browser origins allowed on top of the built-in ones */
-  ALLOW_ORIGINS: z.string().default("http://localhost:3000"),
+  ALLOW_ORIGINS: z.string().default(""),
   FRONTEND_URL: z.string().optional(),
   /** Number of proxies in front of the API. Defaults to 1 in production, else 0 */
   TRUST_PROXY_HOPS: optional(z.coerce.number().int().min(0)),
