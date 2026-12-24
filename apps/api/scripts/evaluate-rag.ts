@@ -1,9 +1,13 @@
 /**
- * RAG Retrieval Quality Evaluation Script
+ * RAG Quality Evaluation Script
  *
  * Measures how well the retrieval pipeline surfaces relevant chunks
  * for a set of known test queries. It calls the app's own retrieval, so the
  * models, the vector size and the search are exactly what the chat uses.
+ *
+ * Cases with "shouldAnswer" are also sent to the chat model. This catches a
+ * refusal of a question that the document answers, and an answer to one that it
+ * does not. If any of them fails, the script ends with exit code 1.
  *
  * Usage:
  *   npx tsx scripts/evaluate-rag.ts
@@ -19,7 +23,12 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { aiConfig } from "../src/config/ai.js";
 import { db } from "../src/config/database.js";
-import { chatService, RETRIEVAL_TOP_K } from "../src/services/chat.service.js";
+import {
+  chatService,
+  REFUSAL,
+  RETRIEVAL_TOP_K,
+} from "../src/services/chat.service.js";
+import type { RetrievedChunk } from "../src/types/citation.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -46,6 +55,11 @@ interface EvalCase {
   query: string;
   expectedDocumentName?: string;
   expectedChunkKeywords: string[];
+  /**
+   * True if the document answers the question, false if the chat has to refuse.
+   * Left out, only retrieval is measured.
+   */
+  shouldAnswer?: boolean;
   tenantId: string;
   notes?: string;
 }
@@ -58,6 +72,9 @@ interface EvalResult {
   keywordTotal: number;
   topScore: number;
   avgScore: number;
+  answer?: string;
+  /** What is wrong with the answer. Null if nothing is */
+  answerProblem?: string | null;
 }
 
 interface EvalMetrics {
@@ -68,6 +85,8 @@ interface EvalMetrics {
   accuracy: number;
   avgSimilarityScore: number;
   avgKeywordRecall: number;
+  /** Share of the cases with `shouldAnswer` that behaved as expected */
+  answerAccuracy: number | null;
   topK: number;
   embeddingModel: string;
   embeddingDimensions: number;
@@ -84,13 +103,51 @@ function keywordMatch(text: string, keywords: string[]): number {
   return keywords.filter((kw) => lower.includes(kw.toLowerCase())).length;
 }
 
+async function ask(
+  chunks: RetrievedChunk[],
+  question: string,
+): Promise<string> {
+  const stream = await chatService.streamAnswer(
+    chunks,
+    question,
+    AbortSignal.timeout(120_000),
+  );
+  let answer = "";
+  for await (const { text } of stream) answer += text ?? "";
+  return answer.trim();
+}
+
+/** An answer has to cite a chunk that contains one of the expected keywords. */
+function findAnswerProblem(
+  answer: string,
+  chunks: RetrievedChunk[],
+  testCase: EvalCase,
+): string | null {
+  if (!answer) return "no answer";
+  const refused = answer.includes(REFUSAL);
+  if (!testCase.shouldAnswer) {
+    return refused ? null : "answered instead of refusing";
+  }
+  if (refused) return "wrong refusal";
+
+  const numbers = [...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+  if (numbers.length === 0) return "no citation";
+  if (numbers.some((n) => n < 1 || n > chunks.length)) {
+    return "cites a source that does not exist";
+  }
+  const citedText = numbers.map((n) => chunks[n - 1].content).join(" ");
+  return keywordMatch(citedText, testCase.expectedChunkKeywords) > 0
+    ? null
+    : "cites the wrong source";
+}
+
 // ---------------------------------------------------------------------------
 // Main evaluation
 // ---------------------------------------------------------------------------
 
 async function runEvaluation(): Promise<void> {
   console.log("╔══════════════════════════════════════════╗");
-  console.log("║   DocuSense RAG Retrieval Evaluation     ║");
+  console.log("║        DocuSense RAG Evaluation          ║");
   console.log("╚══════════════════════════════════════════╝");
   console.log();
 
@@ -164,10 +221,29 @@ async function runEvaluation(): Promise<void> {
       };
       results.push(result);
 
-      const status = matchedExpectedDoc && keywordHits > 0 ? "✅" : "⚠️";
+      const status =
+        matchedExpectedDoc && (keywordHits > 0 || keywordTotal === 0)
+          ? "✅"
+          : "⚠️";
       console.log(
         `   ${status} Docs: [${retrievedDocNames.join(", ")}] | Keywords: ${keywordHits}/${keywordTotal} | Top Score: ${result.topScore}`,
       );
+
+      if (testCase.shouldAnswer !== undefined) {
+        try {
+          result.answer = await ask(chunks, testCase.query);
+          result.answerProblem = findAnswerProblem(
+            result.answer,
+            chunks,
+            testCase,
+          );
+        } catch (error) {
+          result.answerProblem = `error: ${error instanceof Error ? error.message : String(error)}`;
+        }
+        console.log(
+          `   ${result.answerProblem ? `❌ ${result.answerProblem}` : "✅"} Answer: ${(result.answer ?? "").replace(/\s+/g, " ")}`,
+        );
+      }
     } catch (error) {
       console.error(
         `   ❌ Error: ${error instanceof Error ? error.message : String(error)}`,
@@ -180,6 +256,9 @@ async function runEvaluation(): Promise<void> {
         keywordTotal: testCase.expectedChunkKeywords.length,
         topScore: 0,
         avgScore: 0,
+        ...(testCase.shouldAnswer !== undefined && {
+          answerProblem: "error: nothing was retrieved",
+        }),
       });
     }
 
@@ -196,28 +275,36 @@ async function runEvaluation(): Promise<void> {
     totalScores.length > 0
       ? totalScores.reduce((a, b) => a + b, 0) / totalScores.length
       : 0;
+  // A question that has to be refused has no expected keywords
+  const withKeywords = results.filter((r) => r.keywordTotal > 0);
   const avgKeywordRecall =
-    results.reduce(
-      (acc, r) =>
-        acc + (r.keywordTotal > 0 ? r.keywordHits / r.keywordTotal : 0),
-      0,
-    ) / totalQueries;
+    withKeywords.reduce((acc, r) => acc + r.keywordHits / r.keywordTotal, 0) /
+    Math.max(withKeywords.length, 1);
+  const asked = results.filter((r) => r.answerProblem !== undefined);
+  const wrongAnswers = asked.filter((r) => r.answerProblem !== null);
 
   const metrics: EvalMetrics = {
     totalQueries,
     recallAtK: Math.round((totalDocMatches / totalQueries) * 1000) / 1000,
     keywordHitRate:
-      Math.round((queriesWithKeywordHit / Math.max(totalQueries, 1)) * 1000) /
-      1000,
+      Math.round(
+        (queriesWithKeywordHit / Math.max(withKeywords.length, 1)) * 1000,
+      ) / 1000,
     accuracy:
       Math.round(
-        (results.filter((r) => r.matchedExpectedDoc && r.keywordHits > 0)
-          .length /
+        (results.filter(
+          (r) =>
+            r.matchedExpectedDoc && (r.keywordHits > 0 || r.keywordTotal === 0),
+        ).length /
           totalQueries) *
           1000,
       ) / 1000,
     avgSimilarityScore: Math.round(avgSimilarityScore * 1000) / 1000,
     avgKeywordRecall: Math.round(avgKeywordRecall * 1000) / 1000,
+    answerAccuracy:
+      asked.length > 0
+        ? Math.round((1 - wrongAnswers.length / asked.length) * 1000) / 1000
+        : null,
     topK: TOP_K,
     embeddingModel: aiConfig.embeddingModel,
     embeddingDimensions: aiConfig.embeddingDimensions,
@@ -248,6 +335,9 @@ async function runEvaluation(): Promise<void> {
     `║  Avg Keyword Recall:  ${metrics.avgKeywordRecall.toFixed(3).padStart(10)}       ║`,
   );
   console.log(
+    `║  Answer Accuracy:     ${(metrics.answerAccuracy?.toFixed(3) ?? "-").padStart(10)}       ║`,
+  );
+  console.log(
     `║  Total Queries:       ${String(metrics.totalQueries).padStart(10)}       ║`,
   );
   console.log("╚══════════════════════════════════════════╝");
@@ -256,6 +346,11 @@ async function runEvaluation(): Promise<void> {
   const outputPath = path.join(__dirname, "eval-results.json");
   fs.writeFileSync(outputPath, JSON.stringify(metrics, null, 2));
   console.log(`\n💾 Results saved to ${outputPath}`);
+
+  for (const { query, answerProblem } of wrongAnswers) {
+    console.error(`❌ ${answerProblem}: "${query}"`);
+  }
+  if (wrongAnswers.length > 0) process.exitCode = 1;
 
   await db.$disconnect();
 }
