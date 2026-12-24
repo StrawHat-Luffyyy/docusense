@@ -6,6 +6,7 @@ import { chunkingService } from "../../services/chunking.service.js";
 import { readInThread } from "../../services/extract-thread.js";
 import { extractPdfPages } from "../../services/pdf.service.js";
 import { nestedFormsPdf, onePagePdf } from "../helpers/pdf.js";
+import { makePdf } from "../helpers/textPdf.js";
 
 const require = createRequire(import.meta.url);
 const pdfParse = require("pdf-parse");
@@ -59,6 +60,19 @@ describe("extractPdfPages", () => {
       }
     },
   );
+
+  // Node puts Buffers under 4 KB next to each other in shared memory. pdf.js
+  // reads from its start, so it returned the text of whichever file was there.
+  it("never returns the text of another small file", async () => {
+    for (let i = 0; i < 6; i++) {
+      const file = makePdf([`First page of file ${i}`, "Second page"]);
+      expect(file.length).toBeLessThan(4096);
+      expect(await pagesOf(file)).toEqual([
+        `First page of file ${i}`,
+        "Second page",
+      ]);
+    }
+  });
 
   it("keeps the line breaks pdf-parse makes by default", async () => {
     const file = sample("04-valid.pdf");
