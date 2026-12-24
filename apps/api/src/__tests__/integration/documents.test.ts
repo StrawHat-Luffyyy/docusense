@@ -363,6 +363,31 @@ describe("upload and process", () => {
       });
     });
 
+    it("is not started by a request from before another one failed", async () => {
+      mocks.enqueue.mockRejectedValueOnce(new Error("redis is down"));
+      mocks.s3.getObjectSize.mockImplementationOnce(async () => {
+        expect((await process()).status).toBe(503);
+        mocks.s3.copyObject.mockRejectedValue(new Error("NoSuchKey"));
+        return storedDocument().sizeBytes;
+      });
+      expect((await process()).status).toBe(409);
+      expect(storedDocument().storageKey).toBe(finalKey);
+      expect((await process()).status).toBe(202);
+    });
+
+    it("is removed with the document after a crash before the copy", async () => {
+      Object.assign(storedDocument(), {
+        status: "PROCESSING",
+        storageKey: finalKey,
+      });
+      const res = await request(app).delete(`/api/documents/${DOC}`);
+      expect(res.status).toBe(200);
+      expect(mocks.s3.deleteObject.mock.calls).toEqual([
+        [finalKey],
+        [uploadKey],
+      ]);
+    });
+
     it("leaves no copy behind when the document is deleted meanwhile", async () => {
       mocks.s3.copyObject.mockImplementation(async () => {
         await request(app).delete(`/api/documents/${DOC}`);
@@ -474,6 +499,15 @@ describe("delete", () => {
     expect(storedDocument().status).toBe("FAILED");
 
     expect((await remove()).status).toBe(200);
+  });
+
+  it("does not call a processed document pending when that happens", async () => {
+    // It would be cleaned up as an abandoned upload, without its vectors
+    seedDocument();
+    seedChunks();
+    mocks.deleteDocumentVectors.mockRejectedValueOnce(new Error("down"));
+    expect((await remove()).status).toBe(500);
+    expect(storedDocument().status).toBe("FAILED");
   });
 
   it("finishes a delete that a crash left half done", async () => {
