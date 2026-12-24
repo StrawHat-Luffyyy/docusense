@@ -2,7 +2,8 @@ import { UnrecoverableError } from "bullmq";
 import { logger } from "../utils/logger.js";
 import type { DocxFailure, DocxResult } from "./extract-docx.thread.js";
 import type { PdfFailure } from "./extract-pdf.thread.js";
-import { readInThread, type ThreadFailure } from "./extract-thread.js";
+import { readInProcess } from "./extract-process.js";
+import type { ThreadFailure } from "./extract-thread.js";
 import { FILE_TYPES } from "./extract.types.js";
 import { extractPdfPages } from "./pdf.service.js";
 
@@ -71,7 +72,7 @@ async function readDocx(file: Buffer): Promise<string> {
       "This Word document is password protected or in the old .doc format. Save it as a .docx file without a password and upload it again.",
     );
   }
-  const result = await readInThread<DocxResult, DocxFailure>(
+  const result = await readInProcess<DocxResult, DocxFailure>(
     "extract-docx.thread",
     { file, maxBytes: DOCX_UNPACKED_BYTES },
     DOCX_LIMITS,
@@ -116,7 +117,8 @@ const singleText = (text: string): ExtractedText => ({
 
 /**
  * Reads the text of a file. `mimeType` decides how, and a file whose content
- * is something else is refused with a DocumentError.
+ * is something else is refused with a DocumentError. `file` is used up, see
+ * readInProcess().
  */
 export async function extractText(
   file: Buffer,

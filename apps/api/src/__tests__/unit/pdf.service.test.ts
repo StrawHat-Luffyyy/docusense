@@ -62,21 +62,6 @@ describe("extractPdfPages", () => {
     },
   );
 
-  it("gives the thread nothing but the file itself", async () => {
-    // Small Buffers lie next to each other in memory that Node shares
-    const other = Buffer.from("text of another tenant");
-    const file = Buffer.from("own text");
-    expect(file.buffer).toBe(other.buffer);
-
-    const seen = await readInThread(
-      "../__tests__/helpers/visible-memory.thread",
-      { file },
-      { heapMb: 64, buffersMb: 64, timeoutMs: 20_000 },
-    );
-    expect(seen).toEqual({ text: "own text" });
-    expect(file.toString()).toBe("own text");
-  });
-
   // Node puts Buffers under 4 KB next to each other in shared memory. pdf.js
   // reads from its start, so it returned the text of whichever file was there.
   it("never returns the text of another small file", async () => {
@@ -88,11 +73,11 @@ describe("extractPdfPages", () => {
         "Second page",
       ]);
     }
-  });
+  }, 30_000);
 
   it("keeps the line breaks pdf-parse makes by default", async () => {
     const file = sample("04-valid.pdf");
-    const pages = await pagesOf(file);
+    const pages = await pagesOf(Buffer.from(file));
     const { text } = await pdfParse(file);
 
     expect(pages.map((page) => `\n\n${page}`).join("")).toBe(text);

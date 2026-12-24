@@ -279,7 +279,7 @@ flowchart LR
     Queue --> Worker["Ingestion Worker"]
 
     Worker --> Step1["1. Download from S3"]
-    Step1 --> Step2["2. File → Text<br/>(separate thread with limits)"]
+    Step1 --> Step2["2. File → Text<br/>(separate process with limits)"]
     Step2 --> Step3["3. Text → Chunks<br/>(page-tracked)"]
     Step3 --> Step4["4. Chunks → Embeddings<br/>(Gemini batch)"]
     Step4 --> Step5["5. Upsert to Pinecone<br/>(batches of 100)"]
@@ -300,19 +300,19 @@ flowchart LR
 
 ## 🔐 Security Considerations
 
-| Layer                | Mechanism                                                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **Auth**             | Clerk JWT verification on every protected route. Only owners and admins can share or delete                           |
-| **CORS**             | Strict origin allowlist. Localhost only outside production                                                            |
-| **Headers**          | Helmet on the API, own headers on the web app (its CSP is report-only for now)                                        |
-| **Uploads**          | Presigned S3 URLs, signed for one type and size. The file is copied out of the link's reach before it is read         |
-| **File Validation**  | PDF, .docx and .txt up to 50 MB. The content must match the type, and is read in a thread with time and memory limits |
-| **Tenant Isolation** | Namespace-level vector isolation + row-level DB filtering                                                             |
-| **Rate Limiting**    | Redis sliding-window limits per tenant and per user, and per IP address on public routes                              |
-| **Monthly Limits**   | 100 questions per workspace, 100 per person across all workspaces, 50 documents per workspace                         |
-| **Input Validation** | Zod schemas for request bodies and the API's environment variables                                                    |
-| **Error Handling**   | Structured error responses, no stack traces in production                                                             |
-| **Correlation IDs**  | `X-Correlation-ID` header for tracing API requests                                                                    |
+| Layer                | Mechanism                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **Auth**             | Clerk JWT verification on every protected route. Only owners and admins can share or delete                            |
+| **CORS**             | Strict origin allowlist. Localhost only outside production                                                             |
+| **Headers**          | Helmet on the API, own headers on the web app (its CSP is report-only for now)                                         |
+| **Uploads**          | Presigned S3 URLs, signed for one type and size. The file is copied out of the link's reach before it is read          |
+| **File Validation**  | PDF, .docx and .txt up to 50 MB. The content must match the type, and is read in a process with time and memory limits |
+| **Tenant Isolation** | Namespace-level vector isolation + row-level DB filtering                                                              |
+| **Rate Limiting**    | Redis sliding-window limits per tenant and per user, and per IP address on public routes                               |
+| **Monthly Limits**   | 100 questions per workspace, 100 per person across all workspaces, 50 documents per workspace                          |
+| **Input Validation** | Zod schemas for request bodies and the API's environment variables                                                     |
+| **Error Handling**   | Structured error responses, no stack traces in production                                                              |
+| **Correlation IDs**  | `X-Correlation-ID` header for tracing API requests                                                                     |
 
 ---
 
