@@ -31,7 +31,7 @@ export function DocumentLibrary({
   return (
     <aside
       aria-label="Knowledge Library"
-      className={`w-full md:w-80 shrink-0 min-h-0 md:border-r border-white/5 bg-zinc-950 flex-col ${className}`}
+      className={`w-full md:w-80 shrink-0 min-h-0 overflow-y-auto md:border-r border-white/5 bg-zinc-950 flex-col ${className}`}
     >
       <div className="px-5 py-4 border-b border-white/5 flex items-center justify-between">
         <div>
@@ -42,7 +42,7 @@ export function DocumentLibrary({
             <p className="text-xs text-zinc-400 mt-0.5">
               {docs.length} document{docs.length !== 1 ? "s" : ""}
               {chunkCount !== undefined &&
-                ` · ${chunkCount.toLocaleString()} chunks`}
+                ` · ${chunkCount.toLocaleString()} chunk${chunkCount !== 1 ? "s" : ""}`}
             </p>
           )}
         </div>
@@ -78,7 +78,7 @@ export function DocumentLibrary({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-3 py-3">
+      <div className="flex-1 min-h-48 overflow-y-auto px-3 py-3">
         {documents.isPending && (
           <p className="text-sm text-zinc-400 text-center mt-10">
             Loading workspace...

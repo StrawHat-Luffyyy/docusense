@@ -45,7 +45,7 @@ const uploadInitSchema = z.object({
   sizeBytes: z
     .int("Valid file sizeBytes is required")
     .positive("Valid file sizeBytes is required")
-    .max(MAX_FILE_BYTES, "File exceeds 50MB limit"),
+    .max(MAX_FILE_BYTES, "File exceeds the 50 MB limit"),
 });
 
 const shareSchema = z.object({
