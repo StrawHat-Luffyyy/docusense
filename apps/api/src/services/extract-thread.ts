@@ -21,7 +21,8 @@ const MEMORY_CHECK_MS = 100;
  * needs too much time or memory. Files come from strangers, and a few hundred
  * bytes can be enough to keep a parser busy for hours.
  *
- * `name` is a file next to this one that posts one message, the result.
+ * `name` is a file next to this one that posts one message, the result. It is
+ * returned once the thread has ended and its memory is free for the next file.
  */
 export function readInThread<Result extends object, Reason extends string>(
   name: string,
@@ -39,10 +40,12 @@ export function readInThread<Result extends object, Reason extends string>(
       transferList: [file.buffer],
       resourceLimits: { maxOldGenerationSizeMb: heapMb },
     });
-    const stop = (detail: string) => {
-      resolve({ failure: "TOO_LARGE", detail });
+    let outcome: Result | ThreadFailure<Reason> | undefined;
+    const end = (first: Result | ThreadFailure<Reason>) => {
+      outcome ??= first;
       void thread.terminate();
     };
+    const stop = (detail: string) => end({ failure: "TOO_LARGE", detail });
     const timer = setTimeout(() => stop("timeout"), timeoutMs);
     // resourceLimits does not count buffers. Asking works while the thread is
     // busy, and fails once it has ended.
@@ -55,10 +58,10 @@ export function readInThread<Result extends object, Reason extends string>(
       );
     }, MEMORY_CHECK_MS);
 
-    thread.on("message", resolve);
+    thread.on("message", end);
     thread.on("error", (error: NodeJS.ErrnoException) => {
       const isTooLarge = error.code === "ERR_WORKER_OUT_OF_MEMORY";
-      resolve({
+      end({
         failure: isTooLarge ? "TOO_LARGE" : "UNREADABLE",
         detail: String(error),
       });
@@ -66,7 +69,9 @@ export function readInThread<Result extends object, Reason extends string>(
     thread.on("exit", () => {
       clearTimeout(timer);
       clearInterval(memoryCheck);
-      resolve({ failure: "UNREADABLE", detail: "thread ended early" });
+      resolve(
+        outcome ?? { failure: "UNREADABLE", detail: "thread ended early" },
+      );
     });
   });
 }
