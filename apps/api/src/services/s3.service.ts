@@ -1,3 +1,4 @@
+import type { Readable } from "stream";
 import {
   S3Client,
   CopyObjectCommand,
@@ -68,21 +69,27 @@ export const s3Service = {
     return getSignedUrl(s3Client, command, { expiresIn: options.expiresInSec });
   },
 
+  /**
+   * Fills one block of memory. Collecting the parts and joining them needs two
+   * to three times the size of the file, which is a lot at 50 MB.
+   */
   async getObjectBuffer(key: string): Promise<Buffer> {
-    const command = new GetObjectCommand({
-      Bucket: env.AWS_S3_BUCKET,
-      Key: key,
-    });
-    const response = await s3Client.send(command);
-    if (!response.Body) {
+    const { Body, ContentLength } = await s3Client.send(
+      new GetObjectCommand({ Bucket: env.AWS_S3_BUCKET, Key: key }),
+    );
+    if (!Body || ContentLength === undefined) {
       throw new Error("No data returned from S3");
     }
-
-    const byteArray = await response.Body?.transformToByteArray();
-    if (!byteArray) {
-      throw new Error("Failed to download object body from S3");
+    const file = Buffer.alloc(ContentLength);
+    let position = 0;
+    for await (const part of Body as Readable) {
+      file.set(part, position);
+      position += part.length;
     }
-    return Buffer.from(byteArray);
+    if (position !== ContentLength) {
+      throw new Error("The download from S3 was cut off");
+    }
+    return file;
   },
 
   /** Copies inside the bucket, without downloading the file. */

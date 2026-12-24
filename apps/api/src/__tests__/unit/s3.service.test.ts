@@ -1,4 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { Readable } from "stream";
+import { S3Client } from "@aws-sdk/client-s3";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { s3Service } from "../../services/s3.service.js";
 
 describe("createPresignedPutUrl", () => {
@@ -17,5 +19,27 @@ describe("createPresignedPutUrl", () => {
   it("carries no checksum, which would be that of an empty file", async () => {
     const params = await sign("application/pdf", 1234);
     expect([...params.keys()].join()).not.toMatch(/checksum/i);
+  });
+});
+
+describe("getObjectBuffer", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const answer = (parts: string[], ContentLength: number) =>
+    vi.spyOn(S3Client.prototype, "send").mockImplementation(async () => ({
+      Body: Readable.from(parts.map((part) => Buffer.from(part))),
+      ContentLength,
+    }));
+
+  it("puts the parts of a file together", async () => {
+    answer(["one ", "two ", "three"], 13);
+    expect((await s3Service.getObjectBuffer("key")).toString()).toBe(
+      "one two three",
+    );
+  });
+
+  it("does not take a part of a file for the whole", async () => {
+    answer(["one "], 13);
+    await expect(s3Service.getObjectBuffer("key")).rejects.toThrow("cut off");
   });
 });
