@@ -1,4 +1,4 @@
-import type { Readable } from "stream";
+import { addAbortSignal, type Readable } from "stream";
 import {
   S3Client,
   CopyObjectCommand,
@@ -23,6 +23,11 @@ const s3Client = new S3Client({
   // Otherwise presigned upload URLs carry the checksum of an empty file
   requestChecksumCalculation: "WHEN_REQUIRED",
 });
+
+// The SDK waits forever for storage that stops answering, and the worker reads
+// one file at a time, so a single stuck download would hold up everybody.
+const SIZE_TIMEOUT_MS = 15_000;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
 
 export const s3Service = {
   /**
@@ -74,15 +79,17 @@ export const s3Service = {
    * to three times the size of the file, which is a lot at 50 MB.
    */
   async getObjectBuffer(key: string): Promise<Buffer> {
+    const abortSignal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
     const { Body, ContentLength } = await s3Client.send(
       new GetObjectCommand({ Bucket: env.AWS_S3_BUCKET, Key: key }),
+      { abortSignal },
     );
     if (!Body || ContentLength === undefined) {
       throw new Error("No data returned from S3");
     }
     const file = Buffer.alloc(ContentLength);
     let position = 0;
-    for await (const part of Body as Readable) {
+    for await (const part of addAbortSignal(abortSignal, Body as Readable)) {
       file.set(part, position);
       position += part.length;
     }
@@ -117,7 +124,9 @@ export const s3Service = {
         Bucket: env.AWS_S3_BUCKET,
         Key: key,
       });
-      const response = await s3Client.send(command);
+      const response = await s3Client.send(command, {
+        abortSignal: AbortSignal.timeout(SIZE_TIMEOUT_MS),
+      });
       return response.ContentLength ?? 0;
     } catch (error) {
       if (
