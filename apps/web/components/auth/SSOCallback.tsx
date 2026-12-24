@@ -48,14 +48,14 @@ export function SSOCallback() {
   }, [clerk]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 dark:bg-zinc-950 flex-col gap-4 px-4 text-center">
+    <div className="flex min-h-screen items-center justify-center flex-col gap-4 px-4 text-center">
       <div role="alert">
         {stuck && (
           <div className="space-y-3">
-            <h1 className="text-xl font-bold text-zinc-900 dark:text-white">
+            <h1 className="text-xl font-semibold">
               We could not finish signing you in
             </h1>
-            <p className="text-zinc-500 dark:text-zinc-400">
+            <p className="text-muted-foreground">
               Nothing was changed. Go back and try again, or use your email.
             </p>
             <Link href="/sign-in" className={linkClass}>
@@ -66,11 +66,8 @@ export function SSOCallback() {
       </div>
       {!stuck && (
         <>
-          <Loader2
-            aria-hidden="true"
-            className="h-8 w-8 animate-spin text-indigo-600"
-          />
-          <p role="status" className="text-zinc-500 font-medium animate-pulse">
+          <Loader2 aria-hidden="true" className="size-6 animate-spin" />
+          <p role="status" className="text-muted-foreground">
             Signing you in...
           </p>
         </>

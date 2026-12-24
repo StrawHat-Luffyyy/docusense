@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Lock } from "lucide-react";
 import { authErrorMessage } from "./clerkErrors";
 import { ErrorAlert, Field, StepHeading, SubmitButton } from "./fields";
 
@@ -30,7 +29,9 @@ export function NewPasswordForm({
     try {
       await onSubmit(password);
     } catch (err) {
-      setError(authErrorMessage(err, "We could not save that password. Try again."));
+      setError(
+        authErrorMessage(err, "We could not save that password. Try again."),
+      );
       inputRef.current?.focus();
     } finally {
       setLoading(false);
@@ -48,7 +49,6 @@ export function NewPasswordForm({
         <Field
           ref={inputRef}
           label="New password"
-          icon={Lock}
           type="password"
           name="new-password"
           autoComplete="new-password"
@@ -58,7 +58,6 @@ export function NewPasswordForm({
         />
         <Field
           label="Repeat new password"
-          icon={Lock}
           type="password"
           name="confirm-password"
           autoComplete="new-password"

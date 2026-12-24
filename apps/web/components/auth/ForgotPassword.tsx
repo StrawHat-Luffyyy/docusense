@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { useSignIn } from "@clerk/nextjs/legacy";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail } from "lucide-react";
 import { CodeForm } from "./CodeForm";
 import { ContinueSignIn, type SignInAttempt } from "./ContinueSignIn";
 import { accountNeutralMessage, hasErrorCode } from "./clerkErrors";
@@ -14,6 +13,7 @@ import {
   StepHeading,
   SubmitButton,
   linkClass,
+  footnoteClass,
 } from "./fields";
 import { AFTER_AUTH_URL, useRedirectIfSignedIn } from "./useAuthFlow";
 
@@ -103,10 +103,7 @@ export function ForgotPassword() {
         title="Check your email"
         description={
           <>
-            If{" "}
-            <span className="text-zinc-800 dark:text-zinc-200">
-              {emailAddress.trim()}
-            </span>{" "}
+            If <span className="text-foreground">{emailAddress.trim()}</span>{" "}
             has a DocuSense password, we sent a reset code to it.
           </>
         }
@@ -134,7 +131,6 @@ export function ForgotPassword() {
       <form onSubmit={handleEmail} className="space-y-5">
         <Field
           label="Work email"
-          icon={Mail}
           type="email"
           name="email"
           autoComplete="email"
@@ -148,7 +144,7 @@ export function ForgotPassword() {
           Send code
         </SubmitButton>
       </form>
-      <div className="mt-8 text-center text-sm font-medium text-zinc-600 dark:text-zinc-400">
+      <div className={footnoteClass}>
         <Link href="/sign-in" className={linkClass}>
           Back to sign in
         </Link>

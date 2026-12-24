@@ -4,7 +4,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { useSignIn } from "@clerk/nextjs/legacy";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Mail, Lock } from "lucide-react";
 import { ContinueSignIn, type SignInAttempt } from "./ContinueSignIn";
 import { OAuthButtons } from "./OAuthButtons";
 import { apiErrorMessage, authErrorMessage, hasErrorCode } from "./clerkErrors";
@@ -14,6 +13,7 @@ import {
   StepHeading,
   SubmitButton,
   linkClass,
+  footnoteClass,
 } from "./fields";
 import {
   AFTER_AUTH_URL,
@@ -41,7 +41,9 @@ export function CustomSignIn() {
 
     const { error: oauthError, strategy } = signIn.firstFactorVerification;
     if (oauthError && strategy?.startsWith("oauth_")) {
-      setError(apiErrorMessage(oauthError, "That sign-in did not work. Try again."));
+      setError(
+        apiErrorMessage(oauthError, "That sign-in did not work. Try again."),
+      );
       // Clerk keeps the failed attempt, and would show this again on every visit
       signIn.create({}).catch(() => {});
     } else if (
@@ -113,8 +115,8 @@ export function CustomSignIn() {
   return (
     <div className="w-full">
       <StepHeading
-        title="Welcome back"
-        description="Sign in to your DocuSense account"
+        title="Sign in to DocuSense"
+        description="Ask about the documents in your workspace."
       />
       <ErrorAlert message={error} />
 
@@ -123,7 +125,6 @@ export function CustomSignIn() {
       <form onSubmit={handleSubmit} className="space-y-5">
         <Field
           label="Work email"
-          icon={Mail}
           type="email"
           name="email"
           autoComplete="email"
@@ -135,11 +136,9 @@ export function CustomSignIn() {
         />
         <Field
           label="Password"
-          icon={Lock}
           type="password"
           name="password"
           autoComplete="current-password"
-          placeholder="••••••••"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           readOnly={loading}
@@ -154,7 +153,7 @@ export function CustomSignIn() {
         </SubmitButton>
       </form>
 
-      <div className="mt-8 text-center text-sm font-medium text-zinc-600 dark:text-zinc-400">
+      <div className={footnoteClass}>
         Don&apos;t have an account?{" "}
         <Link href="/sign-up" className={linkClass}>
           Create one
