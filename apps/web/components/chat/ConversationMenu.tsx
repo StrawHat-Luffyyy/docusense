@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, History, Pencil, Trash2 } from "lucide-react";
 import { Popover } from "radix-ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -116,7 +116,15 @@ function ConversationRow({
   onDelete: () => void;
 }) {
   const [isRenaming, setIsRenaming] = useState(false);
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const hasRenamed = useRef(false);
   const rename = useRenameConversation();
+
+  // The form had the focus and is gone now
+  useEffect(() => {
+    if (isRenaming) hasRenamed.current = true;
+    else if (hasRenamed.current) renameButton.current?.focus();
+  }, [isRenaming]);
 
   if (isRenaming) {
     const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -176,6 +184,7 @@ function ConversationRow({
         </span>
       </button>
       <button
+        ref={renameButton}
         type="button"
         onClick={() => setIsRenaming(true)}
         aria-label={`Rename ${chat.title}`}

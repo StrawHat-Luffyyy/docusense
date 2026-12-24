@@ -78,7 +78,7 @@ export function DocumentCard({
         {!!doc.chunkCount && (
           <span className="flex items-center gap-0.5">
             <Layers className="w-2.5 h-2.5" />
-            {doc.chunkCount} chunks
+            {doc.chunkCount} {doc.chunkCount === 1 ? "chunk" : "chunks"}
           </span>
         )}
         <span className="flex items-center gap-0.5 ml-auto">
