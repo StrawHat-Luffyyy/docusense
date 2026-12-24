@@ -152,9 +152,11 @@ documentsRouter.post(
       const finalKey = isUpload
         ? storageKey.slice(UPLOAD_PREFIX.length)
         : storageKey;
-      // Only one request can move a document out of these states
+      // Only one request can move a document out of these states. The key is
+      // part of it: when it changed, another request has moved the file.
       const startable: Prisma.DocumentWhereInput = {
         id,
+        storageKey,
         status: { in: ["PENDING", "FAILED"] },
       };
       const alreadyStarted = new AppError(
@@ -414,21 +416,29 @@ documentsRouter.delete(
         await db.document.updateMany({
           where: { id, status: "DELETED" },
           data: {
-            status:
-              document.status === "PROCESSING" ? "FAILED" : document.status,
+            // It has chunks, so it was processed since if it was PENDING before
+            status: ["PENDING", "PROCESSING"].includes(document.status)
+              ? "FAILED"
+              : document.status,
           },
         });
         throw error;
       }
 
-      // 3. Best-effort S3 cleanup, does not block DB deletion if this fails
-      try {
-        await s3Service.deleteObject(storageKey);
-      } catch (s3Error) {
-        logger.error(
-          { err: s3Error, documentId: id, storageKey },
-          "Failed to delete S3 object, continuing with DB deletion",
-        );
+      // 3. Best-effort S3 cleanup, does not block DB deletion if this fails.
+      // The upload is still there if a crash or an error stopped /process.
+      const keys = storageKey.startsWith(UPLOAD_PREFIX)
+        ? [storageKey]
+        : [storageKey, UPLOAD_PREFIX + storageKey];
+      for (const key of keys) {
+        try {
+          await s3Service.deleteObject(key);
+        } catch (s3Error) {
+          logger.error(
+            { err: s3Error, documentId: id, storageKey: key },
+            "Failed to delete S3 object, continuing with DB deletion",
+          );
+        }
       }
 
       // 4. Delete DB rows. Only the request that removed the row changes usage
