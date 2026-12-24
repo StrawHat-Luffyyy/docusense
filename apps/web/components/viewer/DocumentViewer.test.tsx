@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   DocumentViewerProvider,
   useDocumentViewer,
@@ -61,14 +61,18 @@ async function openViewer(target = cited) {
   return user;
 }
 
-const setTouchScreen = (isTouch: boolean) =>
-  vi.stubGlobal("matchMedia", () => ({ matches: isTouch }));
+const setScreen = ({ isTouch = false, isWide = false }) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("pointer") ? isTouch : isWide,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
 
 beforeEach(() => {
   requests = 0;
   routes = fakeApi({});
   serveFile("application/pdf");
-  setTouchScreen(false);
+  setScreen({});
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -87,7 +91,10 @@ const newTabLink = () => screen.getByRole("link", { name: "Open in new tab" });
 test("a PDF opens at the cited page, with the cited passage above it", async () => {
   await openViewer();
   const frame = await findFrame();
-  expect(frame).toHaveAttribute("src", "https://bucket.test/1#page=4");
+  expect(frame).toHaveAttribute(
+    "src",
+    "https://bucket.test/1#page=4&navpanes=0",
+  );
   expect(frame).not.toHaveAttribute("sandbox");
   expect(screen.getByRole("dialog")).toHaveTextContent(
     "Cited passage, page 4Revenue grew.",
@@ -98,12 +105,15 @@ test("a PDF opens at the cited page, with the cited passage above it", async () 
 
 test("a document opened without a citation shows no passage or page", async () => {
   await openViewer({ documentId: "d1", filename: "report.pdf" });
-  expect(await findFrame()).toHaveAttribute("src", "https://bucket.test/1");
+  expect(await findFrame()).toHaveAttribute(
+    "src",
+    "https://bucket.test/1#navpanes=0",
+  );
   expect(screen.queryByText(/Cited passage/)).not.toBeInTheDocument();
 });
 
 test.each([
-  ["a touch screen", () => setTouchScreen(true)],
+  ["a touch screen", () => setScreen({ isTouch: true })],
   [
     "a browser without a PDF viewer",
     () => vi.stubGlobal("navigator", { pdfViewerEnabled: false }),
@@ -160,11 +170,17 @@ test("the links get a new URL before the old one expires, and the open page stay
       "https://bucket.test/2#page=4",
     ),
   );
-  expect(queryFrame()).toHaveAttribute("src", "https://bucket.test/1#page=4");
+  expect(queryFrame()).toHaveAttribute(
+    "src",
+    "https://bucket.test/1#page=4&navpanes=0",
+  );
 
   await user.click(screen.getByRole("button", { name: "Reload" }));
   await waitFor(() =>
-    expect(queryFrame()).toHaveAttribute("src", "https://bucket.test/3#page=4"),
+    expect(queryFrame()).toHaveAttribute(
+      "src",
+      "https://bucket.test/3#page=4&navpanes=0",
+    ),
   );
 });
 
@@ -221,4 +237,40 @@ test("Escape closes the viewer and focus returns to what opened it", async () =>
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Open" })).toHaveFocus(),
   );
+});
+
+describe("on a wide screen", () => {
+  beforeEach(() => setScreen({ isWide: true }));
+
+  test("the document opens beside the page, which stays usable", async () => {
+    const user = await openViewer();
+    const column = screen.getByRole("region", { name: "report.pdf" });
+    expect(column).toHaveTextContent("Cited passage, page 4Revenue grew.");
+    expect(await findFrame()).toHaveAttribute(
+      "src",
+      "https://bucket.test/1#page=4&navpanes=0",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // A dialog would hide this button from the reader
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    expect(column).toBeInTheDocument();
+  });
+
+  test("Close and Escape both give the focus back", async () => {
+    const user = await openViewer();
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("region", { name: "report.pdf" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(
+      screen.queryByRole("region", { name: "report.pdf" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
+  });
 });

@@ -1,76 +1,40 @@
-"use client";
-
 import React from "react";
-import { Upload, CheckCircle, Loader2, XCircle, Share2 } from "lucide-react";
 import { getRelativeTime } from "@/lib/format";
 import type { ActivityItem } from "@/lib/types";
 
-interface ActivityFeedProps {
-  items: ActivityItem[];
-}
+const MAX_ITEMS = 4;
 
-const ACTION_CONFIG: Record<
-  string,
-  { icon: React.ElementType; color: string; label: string }
-> = {
-  uploaded: {
-    icon: Upload,
-    color: "text-blue-400",
-    label: "Uploaded",
-  },
-  indexed: {
-    icon: CheckCircle,
-    color: "text-success",
-    label: "Indexed",
-  },
-  processing: {
-    icon: Loader2,
-    color: "text-warning",
-    label: "Processing",
-  },
-  failed: {
-    icon: XCircle,
-    color: "text-destructive",
-    label: "Failed",
-  },
-  shared: {
-    icon: Share2,
-    color: "text-primary",
-    label: "Shared",
-  },
+const LABELS: Record<string, string> = {
+  uploaded: "Added",
+  indexed: "Ready",
+  processing: "Reading",
+  failed: "Failed",
+  shared: "Shared",
 };
 
-export default function ActivityFeed({ items }: ActivityFeedProps) {
+export default function ActivityFeed({ items }: { items: ActivityItem[] }) {
   if (!items || items.length === 0) return null;
 
   return (
-    <div className="px-3 py-3 border-t border-border">
-      <h3 className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-2 mb-2">
-        Recent Activity
-      </h3>
-      <div className="space-y-1 max-h-36 overflow-y-auto">
-        {items.slice(0, 6).map((item) => {
-          const config = ACTION_CONFIG[item.action] ?? ACTION_CONFIG.uploaded;
-          const Icon = config.icon;
-          return (
-            <div
-              key={`${item.id}-${item.action}`}
-              className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-background/40 transition-colors"
-            >
-              <Icon
-                className={`w-3 h-3 shrink-0 ${config.color} ${item.action === "processing" ? "animate-spin" : ""}`}
-              />
-              <span className="text-[11px] text-foreground truncate flex-1">
-                <span className="text-muted-foreground">{config.label}</span>{" "}
-                {item.filename}
-              </span>
-              <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">
-                {getRelativeTime(item.timestamp)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <section aria-labelledby="activity-title" className="border-t px-4 py-3">
+      <h2 id="activity-title" className="mb-1.5 text-xs font-semibold">
+        Recent
+      </h2>
+      <ul className="space-y-1 text-xs">
+        {items.slice(0, MAX_ITEMS).map((item) => (
+          <li key={`${item.id}-${item.action}`} className="flex gap-2">
+            <span className="w-13 shrink-0 text-muted-foreground">
+              {LABELS[item.action] ?? LABELS.uploaded}
+            </span>
+            <span className="min-w-0 flex-1 truncate" title={item.filename}>
+              {item.filename}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              {getRelativeTime(item.timestamp)}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

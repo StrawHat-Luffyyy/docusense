@@ -1,46 +1,58 @@
 "use client";
 
-import React from "react";
-import { FileText, FileX } from "lucide-react";
+import React, { useRef, useState } from "react";
 import { HoverCard } from "radix-ui";
+import {
+  citationNumberClass,
+  citationShapeClass,
+  Mark,
+} from "@/components/ui/Mark";
 import { useDocumentViewer } from "@/components/viewer/DocumentViewer";
 import type { Citation as CitationData } from "@/lib/types";
 
-const INLINE =
-  "relative -top-1.5 inline-flex items-center justify-center text-[9px] font-bold h-3.5 min-w-3.5 px-0.5 rounded border mx-0.5 select-none";
-const BADGE =
-  "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border";
+const deletedNumberClass = `${citationShapeClass} bg-muted text-muted-foreground`;
 
 interface CitationProps {
   citation: CitationData;
   number: number;
-  variant: "inline" | "badge";
+  variant: "inline" | "row";
 }
 
 /**
  * A numbered source that opens its document at the cited page, with a preview
- * on hover and keyboard focus. `inline` is the small number inside the answer,
- * `badge` the labelled pill below it.
+ * on hover and keyboard focus. `inline` is the number inside the answer, `row`
+ * the line with the file name in the list below it.
  */
 export function Citation(props: CitationProps) {
   const { citation, number, variant } = props;
   const { documentName, pageNumber } = citation;
   const viewer = useDocumentViewer();
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  // Radix can still open the preview after the click, when hover and focus each
+  // started its timer. It would cover the document and take its first Escape.
+  const wasClicked = useRef(false);
 
   if (citation.isDeleted) return <DeletedCitation {...props} />;
 
   const button = {
     type: "button" as const,
     "aria-haspopup": "dialog" as const,
-    onClick: () =>
+    onClick: () => {
+      wasClicked.current = true;
+      setIsPreviewOpen(false);
       viewer.open({
         documentId: citation.documentId,
         filename: documentName,
         page: pageNumber,
         passage: citation.contentPreview,
-      }),
+      });
+    },
+    onPointerEnter: () => {
+      wasClicked.current = false;
+    },
     // Focus that comes back after a mouse click should not pop up the preview
     onFocus: (event: React.FocusEvent) => {
+      wasClicked.current = false;
       if (!event.currentTarget.matches(":focus-visible")) {
         event.preventDefault();
       }
@@ -48,26 +60,34 @@ export function Citation(props: CitationProps) {
   };
 
   return (
-    <HoverCard.Root openDelay={200} closeDelay={100}>
+    <HoverCard.Root
+      open={isPreviewOpen}
+      onOpenChange={(open) => setIsPreviewOpen(open && !wasClicked.current)}
+      openDelay={200}
+      closeDelay={100}
+    >
       <HoverCard.Trigger asChild>
         {variant === "inline" ? (
           <button
             {...button}
             aria-label={`Source ${number}: ${documentName}`}
-            className={`${INLINE} bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400 border-indigo-500/20 hover:border-indigo-500/40 transition-colors cursor-pointer`}
+            className={`${citationNumberClass} mx-0.5 select-none transition-colors hover:bg-foreground hover:text-background`}
           >
             {number}
           </button>
         ) : (
           <button
             {...button}
-            className={`${BADGE} bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 transition-colors border-indigo-500/20`}
+            className="group flex w-full items-center gap-3 py-2 text-left text-sm"
           >
-            <FileText className="w-3 h-3" />
-            <span>[{number}]</span>
-            <span className="max-w-[120px] truncate">{documentName}</span>
+            <span className={citationNumberClass}>{number}</span>
+            <span className="min-w-0 truncate underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-foreground">
+              {documentName}
+            </span>
             {pageNumber != null && (
-              <span className="text-indigo-300/80">p.{pageNumber}</span>
+              <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                page {pageNumber}
+              </span>
             )}
           </button>
         )}
@@ -78,7 +98,7 @@ export function Citation(props: CitationProps) {
           align={variant === "inline" ? "center" : "start"}
           sideOffset={8}
           collisionPadding={16}
-          className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-zinc-900 shadow-xl p-4 outline-none animate-in fade-in slide-in-from-bottom-2 duration-200"
+          className="z-50 w-88 max-w-[calc(100vw-2rem)] rounded border border-input bg-popover p-4 text-popover-foreground outline-none animate-in fade-in duration-150"
         >
           <CitationPreview citation={citation} />
         </HoverCard.Content>
@@ -92,24 +112,20 @@ function DeletedCitation({ citation, number, variant }: CitationProps) {
   const text = `${citation.documentName} was deleted`;
 
   return variant === "inline" ? (
-    <span
-      title={text}
-      className={`${INLINE} bg-zinc-800/60 text-zinc-500 border-white/5`}
-    >
+    <span title={text} className={`${deletedNumberClass} mx-0.5 select-none`}>
       {number}
       <span className="sr-only"> ({text})</span>
     </span>
   ) : (
     <span
       title={text}
-      className={`${BADGE} bg-zinc-800/60 text-zinc-500 border-white/5`}
+      className="flex items-center gap-3 py-2 text-sm text-muted-foreground"
     >
-      <FileX className="w-3 h-3" />
-      <span>[{number}]</span>
-      <span className="max-w-[120px] truncate line-through">
+      <span className={deletedNumberClass}>{number}</span>
+      <span className="min-w-0 truncate line-through">
         {citation.documentName}
       </span>
-      <span>Document deleted</span>
+      <span className="ml-auto shrink-0 text-xs">Document deleted</span>
     </span>
   );
 }
@@ -117,27 +133,14 @@ function DeletedCitation({ citation, number, variant }: CitationProps) {
 function CitationPreview({ citation }: { citation: CitationData }) {
   return (
     <>
-      <p className="text-sm font-semibold text-zinc-100 truncate">
-        {citation.documentName}
+      <p className="truncate text-sm font-semibold">{citation.documentName}</p>
+      <p className="mt-0.5 mb-3 flex gap-3 font-mono text-xs text-muted-foreground">
+        {citation.pageNumber != null && <span>Page {citation.pageNumber}</span>}
+        <span>{Math.round(citation.score * 100)}% match</span>
       </p>
-      <div className="flex items-center gap-2 mt-1 mb-3">
-        {citation.pageNumber != null && (
-          <span className="text-xs text-zinc-400">
-            Page {citation.pageNumber}
-          </span>
-        )}
-        <span className="text-xs text-zinc-400">
-          Chunk #{citation.chunkIndex + 1}
-        </span>
-        <span className="text-xs text-indigo-400 font-medium">
-          {Math.round(citation.score * 100)}% match
-        </span>
-      </div>
-      <div className="rounded-lg bg-zinc-950/50 border border-white/5 p-3">
-        <p className="text-xs text-zinc-400 leading-relaxed">
-          {citation.contentPreview}
-        </p>
-      </div>
+      <p className="text-sm leading-relaxed break-words">
+        <Mark>{citation.contentPreview}</Mark>
+      </p>
     </>
   );
 }

@@ -60,7 +60,7 @@ test("shows the file to a visitor without an account", async () => {
   await waitFor(() =>
     expect(document.querySelector("iframe")).toHaveAttribute(
       "src",
-      "https://bucket.test/1",
+      "https://bucket.test/1#navpanes=0",
     ),
   );
   for (const [, init] of fetchMock.mock.calls) {

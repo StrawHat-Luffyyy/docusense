@@ -1,15 +1,16 @@
 "use client";
 
 import React from "react";
-import { AlertCircle, ChevronDown, Files } from "lucide-react";
+import { AlertCircle, ChevronDown } from "lucide-react";
 import { Popover } from "radix-ui";
+import { textButtonClass } from "@/components/ui/Button";
 import { useDocuments } from "@/hooks/useWorkspace";
 
 // Same limit as the server
 const MAX_DOCUMENTS = 20;
 
 const ROW =
-  "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-zinc-200 hover:bg-white/5 has-disabled:opacity-50";
+  "flex items-center gap-2.5 rounded px-3 py-2 text-sm hover:bg-muted has-disabled:opacity-50";
 
 /**
  * Shows which documents the next question searches, and lets the user choose
@@ -37,15 +38,15 @@ export function ScopePicker({
   else if (chosen.length === 1 && count === 1) label = chosen[0].filename;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
       <Popover.Root>
         <Popover.Trigger
           aria-label={`Documents to search: ${label}`}
-          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 font-medium text-zinc-300 hover:bg-white/5 transition-colors"
+          className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded transition-colors hover:text-foreground"
         >
-          <Files className="w-3.5 h-3.5 shrink-0 text-indigo-400" />
-          <span className="truncate">{label}</span>
-          <ChevronDown className="w-3 h-3 shrink-0" />
+          <span className="shrink-0">Searching</span>
+          <span className="truncate font-medium text-foreground">{label}</span>
+          <ChevronDown aria-hidden className="size-3.5 shrink-0" />
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
@@ -54,7 +55,7 @@ export function ScopePicker({
             sideOffset={8}
             collisionPadding={16}
             aria-label="Documents to search"
-            className="z-50 w-80 max-w-[calc(100vw-2rem)] max-h-[min(24rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 shadow-xl p-2 outline-none [color-scheme:dark] animate-in fade-in duration-200"
+            className="z-50 w-80 max-w-[calc(100vw-2rem)] max-h-[min(24rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded border border-input bg-popover p-1.5 text-popover-foreground outline-none animate-in fade-in duration-150"
           >
             <label className={ROW}>
               <input
@@ -62,11 +63,11 @@ export function ScopePicker({
                 checked={isAll}
                 // Unticking it alone would choose nothing
                 onChange={() => onChange([])}
-                className="accent-indigo-500"
+                className="shrink-0 accent-foreground"
               />
               All documents
             </label>
-            <div className="my-1 border-t border-white/5" />
+            <div className="my-1 border-t" />
             {indexed.map((doc) => {
               const isChosen = documentIds.includes(doc.id);
               return (
@@ -82,13 +83,13 @@ export function ScopePicker({
                           : [...documentIds, doc.id],
                       )
                     }
-                    className="shrink-0 accent-indigo-500"
+                    className="shrink-0 accent-foreground"
                   />
                   <span className="truncate">{doc.filename}</span>
                 </label>
               );
             })}
-            <p className="px-3 py-2 text-xs text-zinc-400">
+            <p className="px-3 py-2 text-xs text-muted-foreground">
               {indexed.length === 0
                 ? "No documents are ready to search yet."
                 : `Choose up to ${MAX_DOCUMENTS} documents.`}
@@ -99,7 +100,7 @@ export function ScopePicker({
 
       {missing > 0 && (
         <p role="status" className="flex items-start gap-1.5">
-          <AlertCircle className="mt-px w-3.5 h-3.5 shrink-0 text-red-400" />
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-destructive" />
           <span>
             {isNoneLeft
               ? "The chosen documents can't be searched. They may have been deleted. "
@@ -108,7 +109,7 @@ export function ScopePicker({
               <button
                 type="button"
                 onClick={() => onChange([])}
-                className="font-medium text-indigo-400 hover:text-indigo-300"
+                className={textButtonClass}
               >
                 Search all documents
               </button>

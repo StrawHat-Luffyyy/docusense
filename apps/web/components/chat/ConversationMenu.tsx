@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, History, Pencil, Trash2 } from "lucide-react";
 import { Popover } from "radix-ui";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { buttonVariants, textButtonClass } from "@/components/ui/Button";
 import {
   useConversations,
   useDeleteConversation,
@@ -33,8 +34,10 @@ export function ConversationMenu({
 
   return (
     <Popover.Root open={isOpen} onOpenChange={setIsOpen}>
-      <Popover.Trigger className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-300 hover:bg-white/5 transition-colors">
-        <History className="w-4 h-4" />
+      <Popover.Trigger
+        className={buttonVariants({ variant: "ghost", size: "sm" })}
+      >
+        <History aria-hidden className="size-4" />
         Chats
       </Popover.Trigger>
       <Popover.Portal>
@@ -47,25 +50,27 @@ export function ConversationMenu({
             // While renaming, Escape ends that and not the whole list
             if (e.target instanceof HTMLInputElement) e.preventDefault();
           }}
-          className="z-50 w-80 max-w-[calc(100vw-2rem)] max-h-[min(28rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded-xl border border-white/10 bg-zinc-900 shadow-xl p-2 outline-none [color-scheme:dark] animate-in fade-in duration-200"
+          className="z-50 w-80 max-w-[calc(100vw-2rem)] max-h-[min(28rem,var(--radix-popover-content-available-height))] overflow-y-auto rounded border border-input bg-popover p-1.5 text-popover-foreground outline-none animate-in fade-in duration-150"
         >
           {!chats && !error && (
-            <p className="p-3 text-sm text-zinc-400">Loading chats...</p>
+            <p className="p-3 text-sm text-muted-foreground">
+              Loading chats...
+            </p>
           )}
           {!chats && error && (
-            <div role="alert" className="p-3 text-sm text-red-400">
+            <div role="alert" className="p-3 text-sm text-destructive">
               <p>{getErrorMessage(error, "Couldn't load your chats.")}</p>
               <button
                 type="button"
                 onClick={() => void refetch()}
-                className="mt-1 text-xs font-medium text-indigo-400 hover:text-indigo-300"
+                className={`mt-1 ${textButtonClass}`}
               >
                 Try again
               </button>
             </div>
           )}
           {chats?.length === 0 && (
-            <p className="p-3 text-sm text-zinc-400">
+            <p className="p-3 text-sm text-muted-foreground">
               No saved chats yet. Only you can see your chats.
             </p>
           )}
@@ -137,7 +142,7 @@ function ConversationRow({
       <li>
         <form
           onSubmit={handleSubmit}
-          className="flex items-center gap-1 rounded-lg bg-white/5 px-2 py-1.5"
+          className="flex items-center gap-1 rounded bg-muted px-2 py-1.5"
         >
           <input
             name="title"
@@ -149,14 +154,14 @@ function ConversationRow({
             onKeyDown={(e) => {
               if (e.key === "Escape") setIsRenaming(false);
             }}
-            className="min-w-0 flex-1 rounded bg-zinc-950 border border-white/10 px-2 py-1 text-sm text-zinc-100 outline-none focus:border-indigo-500/50"
+            className="min-w-0 flex-1 rounded border border-input bg-card px-2 py-1 text-sm"
           />
           <button
             type="submit"
             aria-label="Save title"
-            className="p-2 text-indigo-400 hover:text-indigo-300"
+            className="rounded p-2 hover:bg-card"
           >
-            <Check className="w-3.5 h-3.5" />
+            <Check aria-hidden className="size-4" />
           </button>
         </form>
       </li>
@@ -165,8 +170,8 @@ function ConversationRow({
 
   return (
     <li
-      className={`flex items-center rounded-lg transition-colors ${
-        isActive ? "bg-white/10" : "hover:bg-white/5"
+      className={`flex items-center rounded transition-colors ${
+        isActive ? "bg-muted" : "hover:bg-muted/60"
       }`}
     >
       <button
@@ -176,10 +181,8 @@ function ConversationRow({
         title={chat.title}
         className="min-w-0 flex-1 px-3 py-2 text-left"
       >
-        <span className="block truncate text-sm text-zinc-200">
-          {chat.title}
-        </span>
-        <span className="block text-[11px] text-zinc-400">
+        <span className="block truncate text-sm">{chat.title}</span>
+        <span className="block text-xs text-muted-foreground">
           {getRelativeTime(chat.updatedAt)}
         </span>
       </button>
@@ -189,18 +192,18 @@ function ConversationRow({
         onClick={() => setIsRenaming(true)}
         aria-label={`Rename ${chat.title}`}
         title="Rename chat"
-        className="shrink-0 p-2 text-zinc-500 hover:text-zinc-200 transition-colors"
+        className="shrink-0 rounded p-2 text-muted-foreground transition-colors hover:text-foreground"
       >
-        <Pencil className="w-3.5 h-3.5" />
+        <Pencil aria-hidden className="size-3.5" />
       </button>
       <button
         type="button"
         onClick={onDelete}
         aria-label={`Delete ${chat.title}`}
         title="Delete chat"
-        className="shrink-0 p-2 mr-1 text-zinc-500 hover:text-red-400 transition-colors"
+        className="mr-1 shrink-0 rounded p-2 text-muted-foreground transition-colors hover:text-destructive"
       >
-        <Trash2 className="w-3.5 h-3.5" />
+        <Trash2 aria-hidden className="size-3.5" />
       </button>
     </li>
   );

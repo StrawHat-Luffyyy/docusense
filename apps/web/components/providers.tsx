@@ -5,7 +5,6 @@ import { ThemeProvider, useTheme } from "next-themes";
 import { useLayoutEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { ClerkProvider, useAuth } from "@clerk/nextjs";
-import { dark } from "@clerk/themes";
 import { setClerkTokenGetter } from "@/lib/api/client";
 
 function ClerkTokenInitializer({ children }: { children: React.ReactNode }) {
@@ -19,25 +18,35 @@ function ClerkTokenInitializer({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function ClerkProviderWithTheme({ children }: { children: React.ReactNode }) {
-  const { resolvedTheme } = useTheme();
+// Clerk follows the page's own colours, so it needs no separate dark theme
+const clerkAppearance = {
+  variables: {
+    colorPrimary: "var(--foreground)",
+    colorPrimaryForeground: "var(--background)",
+    colorBackground: "var(--popover)",
+    colorForeground: "var(--popover-foreground)",
+    colorMuted: "var(--muted)",
+    colorMutedForeground: "var(--muted-foreground)",
+    colorNeutral: "var(--foreground)",
+    colorBorder: "var(--border)",
+    colorInput: "var(--card)",
+    colorInputForeground: "var(--foreground)",
+    colorDanger: "var(--destructive)",
+    colorSuccess: "var(--success)",
+    colorWarning: "var(--warning)",
+    colorRing: "var(--foreground)",
+    fontFamily: "var(--font-sans)",
+    borderRadius: "4px",
+  },
+};
 
+function ThemedToaster() {
+  const { resolvedTheme } = useTheme();
   return (
-    <ClerkProvider
-      signInUrl="/sign-in"
-      signUpUrl="/sign-up"
-      appearance={{
-        theme: resolvedTheme === "dark" ? dark : undefined,
-        variables: {
-          colorPrimary: "#4f46e5",
-        },
-        elements: {
-          card: "shadow-xl border border-zinc-200 dark:border-zinc-800",
-        },
-      }}
-    >
-      <ClerkTokenInitializer>{children}</ClerkTokenInitializer>
-    </ClerkProvider>
+    <Toaster
+      position="bottom-right"
+      theme={resolvedTheme === "dark" ? "dark" : "light"}
+    />
   );
 }
 
@@ -57,10 +66,16 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
       <QueryClientProvider client={queryClient}>
-        <ClerkProviderWithTheme>
-          {children}
-          <Toaster position="bottom-right" richColors />
-        </ClerkProviderWithTheme>
+        <ClerkProvider
+          signInUrl="/sign-in"
+          signUpUrl="/sign-up"
+          appearance={clerkAppearance}
+        >
+          <ClerkTokenInitializer>
+            {children}
+            <ThemedToaster />
+          </ClerkTokenInitializer>
+        </ClerkProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );

@@ -47,7 +47,7 @@ function Workspace() {
   return (
     <div className="flex flex-1 min-w-0 flex-col md:flex-row">
       {/* Phones show one column at a time */}
-      <div className="md:hidden flex shrink-0 gap-1 border-b border-white/5 p-2">
+      <div className="flex shrink-0 gap-1 border-b p-2 md:hidden">
         {(
           [
             ["chat", "Chat"],
@@ -59,10 +59,10 @@ function Workspace() {
             type="button"
             aria-pressed={mobileTab === tab}
             onClick={() => setMobileTab(tab)}
-            className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
+            className={`flex-1 rounded py-2 text-sm font-medium transition-colors ${
               mobileTab === tab
-                ? "bg-white/10 text-white"
-                : "text-zinc-400 hover:text-zinc-200"
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {label}

@@ -125,7 +125,7 @@ describe("document list", () => {
     expect(button).toBeDisabled();
     await waitFor(() => {
       accept();
-      expect(screen.getByText("PROCESSING")).toBeInTheDocument();
+      expect(screen.getByText("Reading")).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /^Retry/ })).toBeNull();
   });

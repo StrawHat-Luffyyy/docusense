@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import axios from "axios";
-import { Loader2, SquarePen } from "lucide-react";
+import { SquarePen } from "lucide-react";
 import ChatInterface, {
   type ChatInterfaceProps,
 } from "@/components/chat/ChatInterface";
@@ -13,6 +13,7 @@ import {
   useConversations,
   useRefreshConversations,
 } from "@/hooks/useConversations";
+import { Button, textButtonClass } from "@/components/ui/Button";
 import { getErrorMessage } from "@/lib/api/errors";
 import type { MessageStatus } from "@/lib/types";
 
@@ -93,8 +94,8 @@ export function ChatPanel(
   };
 
   return (
-    <div className="flex h-full flex-col bg-zinc-950">
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-white/5 px-2 sm:px-4">
+    <div className="flex h-full flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2 sm:px-3">
         <ConversationMenu
           activeId={chat.id}
           onOpen={(id) => {
@@ -104,17 +105,13 @@ export function ChatPanel(
             setChat((open) => (open.id === id ? newChat() : open))
           }
         />
-        <h2 className="min-w-0 flex-1 truncate text-center text-sm text-zinc-400">
+        <h2 className="min-w-0 flex-1 truncate px-2 text-sm text-muted-foreground">
           {chats?.find(({ id }) => id === chat.id)?.title ?? "New chat"}
         </h2>
-        <button
-          type="button"
-          onClick={startNewChat}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-300 hover:bg-white/5 transition-colors"
-        >
-          <SquarePen className="w-4 h-4" />
+        <Button variant="ghost" size="sm" onClick={startNewChat}>
+          <SquarePen aria-hidden className="size-4" />
           New chat
-        </button>
+        </Button>
       </div>
 
       {/* The key gives every chat its own state. Leaving one stops its answer */}
@@ -148,12 +145,15 @@ function SavedChat({
 
   if (!error) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2
-          role="status"
-          aria-label="Loading chat"
-          className="h-6 w-6 animate-spin text-zinc-500"
-        />
+      <div
+        role="status"
+        aria-label="Loading chat"
+        className="mx-auto max-w-3xl animate-pulse px-4 py-10 sm:px-6"
+      >
+        <div className="h-6 w-3/5 rounded bg-muted" />
+        <div className="mt-6 h-4 rounded bg-muted" />
+        <div className="mt-3 h-4 w-11/12 rounded bg-muted" />
+        <div className="mt-3 h-4 w-2/3 rounded bg-muted" />
       </div>
     );
   }
@@ -162,7 +162,7 @@ function SavedChat({
   return (
     <div
       role="alert"
-      className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-zinc-400"
+      className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-sm text-muted-foreground"
     >
       <p>
         {isGone
@@ -175,7 +175,7 @@ function SavedChat({
       <button
         type="button"
         onClick={isGone ? onNewChat : () => void refetch()}
-        className="text-xs font-medium text-indigo-400 hover:text-indigo-300"
+        className={textButtonClass}
       >
         {isGone ? "Start a new chat" : "Try again"}
       </button>

@@ -1,14 +1,25 @@
-// apps/web/app/layout.tsx
-import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
-import { Providers } from '@/components/providers';
-import './globals.css';
+import type { Metadata } from "next";
+import { IBM_Plex_Mono, Schibsted_Grotesk } from "next/font/google";
+import { Providers } from "@/components/providers";
+import "./globals.css";
 
-const inter = Inter({ subsets: ['latin'] });
+const schibsted = Schibsted_Grotesk({
+  subsets: ["latin"],
+  variable: "--font-schibsted",
+});
+
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  variable: "--font-plex-mono",
+  // Only used for page numbers and measurements, so it can load late
+  preload: false,
+});
 
 export const metadata: Metadata = {
-  title: 'DocuSense | AI Document Intelligence',
-  description: 'Chat with your internal documents using enterprise-grade RAG.',
+  title: "DocuSense: answers that show their page",
+  description:
+    "Ask questions about your PDF, Word and text files. Every answer links to the page it came from.",
 };
 
 export default function RootLayout({
@@ -17,11 +28,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
-        <Providers>
-          {children}
-        </Providers>
+    <html
+      lang="en"
+      className={`${schibsted.variable} ${plexMono.variable}`}
+      suppressHydrationWarning
+    >
+      <body>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

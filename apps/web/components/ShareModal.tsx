@@ -2,10 +2,10 @@
 
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { X, Globe, Link } from "lucide-react";
+import { Button } from "@/components/ui/Button";
 import {
   Modal,
-  ModalClose,
+  ModalCloseIcon,
   ModalDescription,
   ModalTitle,
 } from "@/components/ui/Modal";
@@ -77,36 +77,26 @@ export default function ShareModal({
   };
 
   return (
-    <Modal
-      onClose={onClose}
-      className="bg-card border border-border rounded-2xl p-6 max-w-md shadow-2xl text-foreground animate-modal-in"
-    >
-      <div className="flex justify-between items-center mb-2">
-        <ModalTitle className="text-lg font-semibold tracking-tight flex items-center gap-2">
-          <Globe className="w-4 h-4 text-primary" />
-          Share Document
+    <Modal onClose={onClose} className="max-w-md p-5">
+      <div className="flex items-center justify-between gap-4">
+        <ModalTitle className="text-lg font-semibold tracking-tight">
+          Share document
         </ModalTitle>
-        <ModalClose
-          aria-label="Close"
-          className="text-muted-foreground hover:text-foreground rounded-lg p-1 hover:bg-muted/80 transition-colors"
-        >
-          <X className="w-4 h-4" />
-        </ModalClose>
+        <ModalCloseIcon />
       </div>
-
-      <p className="text-xs text-muted-foreground mt-1 truncate font-mono bg-muted/30 px-2.5 py-1.5 rounded border border-border/50">
+      <p
+        className="mt-1 truncate text-sm text-muted-foreground"
+        title={doc.filename}
+      >
         {doc.filename}
       </p>
 
-      <div className="flex items-center justify-between gap-4 p-4 bg-muted/20 border border-border rounded-xl mb-6 mt-4">
+      <div className="mt-5 flex items-start justify-between gap-5 border-t pt-5">
         <div>
-          <p
-            id="public-access-label"
-            className="text-sm font-semibold text-foreground"
-          >
+          <p id="public-access-label" className="text-sm font-medium">
             Public Access
           </p>
-          <ModalDescription className="text-xs text-muted-foreground">
+          <ModalDescription className="mt-1 text-sm text-muted-foreground">
             {!isPublic
               ? "Nobody outside your workspace can see this document. Turn this on to create a link that lets anyone open and download it, without an account."
               : shareIncludesFile
@@ -121,70 +111,64 @@ export default function ShareModal({
           aria-labelledby="public-access-label"
           onClick={() => setSharing(!isPublic)}
           disabled={isLoading}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 ${isPublic ? "bg-primary" : "bg-muted-foreground/30"}`}
+          className={`mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded border transition-colors disabled:opacity-50 ${
+            isPublic
+              ? "border-foreground bg-foreground"
+              : "border-input bg-card"
+          }`}
         >
           <span
-            className={`pointer-events-none block h-4 w-4 rounded-full bg-background shadow-lg ring-0 transition-transform duration-200 ${isPublic ? "translate-x-6" : "translate-x-1"}`}
+            className={`block size-4 rounded-[2px] transition-transform duration-150 ${
+              isPublic
+                ? "translate-x-[1.4rem] bg-background"
+                : "translate-x-[0.2rem] bg-input"
+            }`}
           />
         </button>
       </div>
 
       {isPublic && sharingToken && (
-        <div className="space-y-2 animate-in fade-in duration-300">
-          <label
-            htmlFor="public-link"
-            className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5"
-          >
-            <Link className="w-3 h-3" />
+        <div className="mt-5 animate-in fade-in duration-150">
+          <label htmlFor="public-link" className="text-sm font-medium">
             Public Link
           </label>
-          <div className="flex items-center gap-2">
+          <div className="mt-2 flex items-center gap-2">
             <input
               id="public-link"
               type="text"
               readOnly
               value={shareUrl}
               onFocus={(e) => e.target.select()}
-              className="min-w-0 flex-1 p-2 text-sm border border-border rounded-lg bg-muted/10 text-muted-foreground outline-none focus:border-primary/50 transition-colors"
+              className="h-10 min-w-0 flex-1 rounded border border-input bg-card px-3 text-sm"
             />
-            <button
-              type="button"
-              onClick={copyToClipboard}
-              className="px-4 py-2 bg-primary text-primary-foreground text-sm font-semibold rounded-lg hover:bg-primary/90 transition active:scale-95 shrink-0"
-            >
+            <Button variant="primary" onClick={copyToClipboard}>
               {copied ? "Copied!" : "Copy"}
-            </button>
+            </Button>
           </div>
           {shareIncludesFile ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="mt-3 text-xs text-muted-foreground">
               If you turn sharing off, the link stops working at once. A file
               that someone just opened can stay reachable for up to 5 more
               minutes, and copies they downloaded stay with them.
             </p>
           ) : (
-            <div className="rounded-xl border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+            <div className="mt-4 border-t pt-4 text-sm text-muted-foreground">
               <p>
                 You can share the file too. Everyone who already has this link
                 will then be able to open and download it.
               </p>
-              <button
-                type="button"
+              <Button
+                size="sm"
                 onClick={() => setSharing(true)}
                 disabled={isLoading}
-                className="mt-2 rounded-lg border border-border bg-muted px-3 py-1.5 font-medium text-foreground hover:bg-muted/80 transition disabled:opacity-50"
+                className="mt-3"
               >
                 Also share the file
-              </button>
+              </Button>
             </div>
           )}
         </div>
       )}
-
-      <div className="mt-8 flex justify-end">
-        <ModalClose className="px-4 py-2 text-sm font-medium text-foreground bg-muted border border-border rounded-lg hover:bg-muted/80 transition">
-          Close
-        </ModalClose>
-      </div>
     </Modal>
   );
 }

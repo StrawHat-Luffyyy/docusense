@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
 
 /**
@@ -22,10 +23,9 @@ export function Modal({
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        {/* The dashboard is dark in both themes, and this renders outside it */}
-        <Dialog.Overlay className="dark [color-scheme:dark] fixed inset-0 z-50 flex overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
+        <Dialog.Overlay className="fixed inset-0 z-50 flex overflow-y-auto bg-black/55 p-4 animate-in fade-in duration-150">
           <Dialog.Content
-            className={`relative m-auto w-full outline-none ${className}`}
+            className={`relative m-auto w-full rounded border bg-card text-card-foreground outline-none ${className}`}
             onCloseAutoFocus={(event) => {
               // Radix only knows how to return focus to its own trigger
               event.preventDefault();
@@ -43,3 +43,15 @@ export function Modal({
 export const ModalTitle = Dialog.Title;
 export const ModalDescription = Dialog.Description;
 export const ModalClose = Dialog.Close;
+
+/** The cross in the corner of a dialog. */
+export function ModalCloseIcon() {
+  return (
+    <ModalClose
+      aria-label="Close"
+      className="-m-1.5 shrink-0 rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+    >
+      <X aria-hidden className="size-5" />
+    </ModalClose>
+  );
+}

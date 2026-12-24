@@ -8,6 +8,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { Button, textButtonClass } from "@/components/ui/Button";
 import {
   isTransferring,
   type UploadView,
@@ -33,11 +34,8 @@ export function UploadList({
   const hasFinished = count("ready") + failed + count("cancelled") > 0;
 
   return (
-    <section
-      aria-label="Uploads"
-      className="mt-3 rounded-3xl border border-zinc-800 bg-zinc-950 p-4 text-zinc-300"
-    >
-      <div className="flex items-center justify-between gap-3 px-1 pb-3 text-xs text-zinc-400">
+    <section aria-label="Uploads" className="mt-5">
+      <div className="flex items-center justify-between gap-3 pb-2 text-sm text-muted-foreground">
         <p role="status">
           {count("ready")} of {uploads.length} ready
           {failed > 0 && `, ${failed} failed`}
@@ -46,14 +44,14 @@ export function UploadList({
           <button
             type="button"
             onClick={clearFinished}
-            className="shrink-0 font-medium text-indigo-400 hover:text-indigo-300"
+            className={`shrink-0 ${textButtonClass}`}
           >
             Clear finished
           </button>
         )}
       </div>
 
-      <ul className="space-y-2">
+      <ul className="divide-y border-y">
         {uploads.map((upload) => (
           <UploadRow
             key={upload.id}
@@ -65,7 +63,7 @@ export function UploadList({
       </ul>
 
       {isTransferRunning && (
-        <p className="px-1 pt-3 text-xs text-zinc-400">
+        <p className="pt-3 text-xs text-muted-foreground">
           You can close this window, but keep the page open until the files are
           uploaded.
         </p>
@@ -88,34 +86,34 @@ function UploadRow({
   const canRetry = phase === "failed" || phase === "cancelled";
 
   return (
-    <li className="rounded-xl border border-zinc-800/50 bg-zinc-900/50 px-3 py-2.5">
+    <li className="py-2.5">
       <div className="flex items-center gap-3">
         {icon}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm text-zinc-200" title={filename}>
+          <p className="truncate text-sm font-medium" title={filename}>
             {filename}
           </p>
           <p
-            className={`text-xs break-words ${phase === "failed" ? "text-red-400" : "text-zinc-400"}`}
+            className={`text-xs break-words ${phase === "failed" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {text}
           </p>
         </div>
         {/* One button for both, so keyboard focus stays when it changes */}
         {(canRetry || isTransferring(upload)) && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={canRetry ? onRetry : onCancel}
             aria-label={`${canRetry ? "Retry" : "Cancel"} ${filename}`}
             title={canRetry ? "Retry" : "Cancel"}
-            className="shrink-0 rounded-lg p-2 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 transition-colors"
           >
             {canRetry ? (
-              <RotateCw className="w-4 h-4" />
+              <RotateCw aria-hidden className="size-4" />
             ) : (
-              <X className="w-4 h-4" />
+              <X aria-hidden className="size-4" />
             )}
-          </button>
+          </Button>
         )}
       </div>
       {phase === "uploading" && (
@@ -125,11 +123,11 @@ function UploadRow({
           aria-valuenow={upload.progress}
           aria-valuemin={0}
           aria-valuemax={100}
-          className="mt-2 h-1.5 rounded-full bg-zinc-800 overflow-hidden"
+          className="mt-2 h-1 overflow-hidden bg-muted"
         >
           <div
-            className="h-full bg-zinc-200 transition-all"
-            style={{ width: `${upload.progress}%` }}
+            className="h-full origin-left bg-foreground transition-transform"
+            style={{ transform: `scaleX(${upload.progress / 100})` }}
           />
         </div>
       )}
@@ -138,19 +136,19 @@ function UploadRow({
 }
 
 function describe(upload: UploadView): { icon: React.ReactNode; text: string } {
-  const size = "w-4 h-4 shrink-0";
-  const busy = <Loader2 className={`${size} text-zinc-300 animate-spin`} />;
+  const size = "size-4 shrink-0";
+  const busy = <Loader2 className={`${size} animate-spin`} />;
   switch (upload.phase) {
     case "queued":
       return {
-        icon: <Clock className={`${size} text-zinc-500`} />,
+        icon: <Clock className={`${size} text-muted-foreground`} />,
         text: "Waiting for its turn",
       };
     case "uploading":
       return { icon: busy, text: `Uploading, ${upload.progress}%` };
     case "waiting":
       return {
-        icon: <Clock className={`${size} text-zinc-500`} />,
+        icon: <Clock className={`${size} text-muted-foreground`} />,
         text: `Too many requests. Goes on by itself after ${upload.seconds} seconds.`,
       };
     case "processing":
@@ -162,17 +160,17 @@ function describe(upload: UploadView): { icon: React.ReactNode; text: string } {
       };
     case "ready":
       return {
-        icon: <CheckCircle className={`${size} text-green-500`} />,
+        icon: <CheckCircle className={`${size} text-success`} />,
         text: "Ready for questions",
       };
     case "failed":
       return {
-        icon: <XCircle className={`${size} text-red-500`} />,
+        icon: <XCircle className={`${size} text-destructive`} />,
         text: upload.error,
       };
     case "cancelled":
       return {
-        icon: <Ban className={`${size} text-zinc-500`} />,
+        icon: <Ban className={`${size} text-muted-foreground`} />,
         text: "Cancelled",
       };
   }

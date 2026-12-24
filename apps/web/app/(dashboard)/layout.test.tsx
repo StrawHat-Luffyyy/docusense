@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import DashboardLayout from "@/app/(dashboard)/layout";
 import { fakeApi } from "@/test/fakeApi";
 
@@ -39,6 +39,7 @@ beforeEach(() => {
   auth.orgId = "org_a";
   routes = fakeApi({ [SYNC]: () => ({}) });
 });
+afterEach(() => vi.useRealTimers());
 
 test("a failed sync shows an error that can be retried", async () => {
   routes[SYNC] = () => ({ status: 500, data: { error: "Sync failed" } });
@@ -91,4 +92,16 @@ test("someone whose workspace does not open can still sign out", async () => {
   renderLayout();
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
+});
+
+test("a slow sync says that the server may be waking up", async () => {
+  vi.useFakeTimers();
+  routes[SYNC] = () => new Promise(() => {});
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(4000));
+  expect(screen.getByRole("status")).not.toHaveTextContent("a minute");
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "waking it up can take a minute",
+  );
 });

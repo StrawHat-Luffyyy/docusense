@@ -1,49 +1,70 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+
+/* next-themes sets the class, so `dark:` has to follow it and not the OS */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #09090b;
-  
+  color-scheme: light;
+
+  --background: #f5f7f6;
+  --foreground: #14181a;
+
   --card: #ffffff;
-  --card-foreground: #09090b;
-  
+  --card-foreground: #14181a;
+
   --popover: #ffffff;
-  --popover-foreground: #09090b;
-  
-  --primary: #4f46e5;
-  --primary-foreground: #ffffff;
-  
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  
-  --border: #e4e4e7;
-  
-  --success: #10b981;
-  --warning: #f59e0b;
-  --destructive: #ef4444;
+  --popover-foreground: #14181a;
+
+  --muted: #ebefed;
+  --muted-foreground: #566064;
+
+  --border: #d9dedc;
+  /* Edges of form fields need more contrast than dividing lines */
+  --input: #7c878b;
+
+  /* The highlighter. It marks cited text and the one main action in a view,
+     always with ink on top. Never use it as a text colour. */
+  --marker: #e8f03a;
+  --marker-foreground: #14181a;
+
+  /* A document page keeps its paper look in both themes */
+  --paper: #ffffff;
+  --paper-foreground: #14181a;
+  --paper-muted: #566064;
+  --paper-border: #d9dedc;
+
+  --success: #17663f;
+  --warning: #8a5200;
+  --destructive: #b3261e;
 }
 
 .dark {
-  --background: #09090b;
-  --foreground: #f4f4f5;
-  
-  --card: #18181b;
-  --card-foreground: #f4f4f5;
-  
-  --popover: #18181b;
-  --popover-foreground: #f4f4f5;
-  
-  --primary: #6366f1;
-  --primary-foreground: #ffffff;
-  
-  --muted: #27272a;
-  --muted-foreground: #a1a1aa;
-  
-  --border: #27272a;
-  
-  --success: #10b981;
-  --warning: #f59e0b;
-  --destructive: #ef4444;
+  color-scheme: dark;
+
+  --background: #111415;
+  --foreground: #e9edeb;
+
+  --card: #191d1f;
+  --card-foreground: #e9edeb;
+
+  --popover: #191d1f;
+  --popover-foreground: #e9edeb;
+
+  --muted: #22282a;
+  --muted-foreground: #9aa5a6;
+
+  --border: #2a3032;
+  --input: #6b7678;
+
+  --paper: #e4e8e6;
+  --paper-foreground: #14181a;
+  --paper-muted: #4a5458;
+  --paper-border: #c3cac7;
+
+  --success: #6fcb9a;
+  --warning: #e5b25d;
+  --destructive: #ff9086;
 }
 
 @theme inline {
@@ -53,88 +74,97 @@
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-input: var(--input);
+  --color-marker: var(--marker);
+  --color-marker-foreground: var(--marker-foreground);
+  --color-paper: var(--paper);
+  --color-paper-foreground: var(--paper-foreground);
+  --color-paper-muted: var(--paper-muted);
+  --color-paper-border: var(--paper-border);
+  /* TODO: remove with the last bg-primary, before this branch is merged */
+  --color-primary: var(--marker);
+  --color-primary-foreground: var(--marker-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
-  --font-sans: var(--font-geist-sans);
+
+  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  /* One corner for everything */
+  --radius-xs: 4px;
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
 }
-@keyframes modal-in {
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--marker);
+    color: var(--marker-foreground);
+  }
+}
+
+@layer components {
+  /* A highlighter stroke behind text. It follows the text over line breaks. */
+  .marked {
+    background-image: linear-gradient(var(--marker), var(--marker));
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    color: var(--marker-foreground);
+    padding: 0.08em 0.12em;
+    margin-inline: -0.12em;
+  }
+
+  .marked-sweep {
+    animation: mark-sweep 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes mark-sweep {
   from {
-    opacity: 0;
-    transform: scale(0.95) translateY(4px);
+    background-size: 0% 100%;
   }
   to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+    background-size: 100% 100%;
   }
 }
 
-@keyframes fade-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes slide-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-.animate-modal-in {
-  animation: modal-in 0.15s ease-out;
-}
-
-.animate-fade-in-up {
-  animation: fade-in-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-fade-in {
-  animation: fade-in 0.6s ease-out forwards;
-}
-
-.animate-slide-in-right {
-  animation: slide-in-right 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.delay-100 { animation-delay: 100ms; }
-.delay-200 { animation-delay: 200ms; }
-.delay-300 { animation-delay: 300ms; }
-.delay-400 { animation-delay: 400ms; }
-.delay-500 { animation-delay: 500ms; }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-  min-height: 100vh;
-}
-
-/* The entrance animations start at opacity 0, so shorten them, never remove them */
+/* The entrance animations start hidden, so shorten them, never remove them */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -144,5 +174,21 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
   }
+}
+
+/* TODO: only the old landing and sign-in pages use these. Remove with them. */
+@keyframes old-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-fade-in-up,
+.animate-fade-in,
+.animate-slide-in-right {
+  animation: old-enter 0.6s ease-out forwards;
 }

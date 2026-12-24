@@ -150,7 +150,7 @@ describe("saved chats", () => {
     await asked[0].push("[DONE]");
 
     expect(
-      await screen.findByRole("heading", { name: "First?" }),
+      await screen.findByRole("heading", { name: "First?", level: 2 }),
     ).toBeInTheDocument();
     expect(screen.getByText("Because")).toBeInTheDocument();
     await askQuestion(user, "Second?");
