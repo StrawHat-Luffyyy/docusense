@@ -488,6 +488,8 @@ export class Person {
     let last: any;
     return until(
       async () => {
+        // One user may send 300 requests a minute
+        if (last) await new Promise((resolve) => setTimeout(resolve, 300));
         last = await this.document(id);
         return last?.status === status && last;
       },
