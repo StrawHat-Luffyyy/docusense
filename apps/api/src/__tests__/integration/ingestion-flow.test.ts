@@ -187,6 +187,25 @@ describe("processDocument", () => {
     ]);
   });
 
+  it("reads one file at a time, also when the one before failed", async () => {
+    let reading = 0;
+    let mostAtOnce = 0;
+    mocks.getObjectBuffer.mockImplementation(async () => {
+      mostAtOnce = Math.max(mostAtOnce, ++reading);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      reading--;
+      throw new Error("storage is away");
+    });
+    const results = await Promise.allSettled([
+      processDocument(job()),
+      processDocument(job()),
+      processDocument(job()),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(Array(3).fill("rejected"));
+    expect(mocks.getObjectBuffer).toHaveBeenCalledTimes(3);
+    expect(mostAtOnce).toBe(1);
+  });
+
   it.each([
     ["DOCX", FILE_TYPES.docx, makeDocx(["First point.", "Second point."])],
     ["TXT", FILE_TYPES.txt, Buffer.from("First point.\n\nSecond point.")],
@@ -313,6 +332,17 @@ describe("processDocument", () => {
       expect(document().processingError).toContain("too much text");
       expect(split).not.toHaveBeenCalled();
       split.mockRestore();
+    });
+
+    it("does not even download a text file that is far too long", async () => {
+      state.document.mimeType = FILE_TYPES.txt;
+      mocks.getObjectSize.mockResolvedValue(3 * MAX_CHARACTERS + 1);
+
+      await expect(processDocument(job(0))).rejects.toBeInstanceOf(
+        UnrecoverableError,
+      );
+      expect(document().processingError).toContain("too much text");
+      expect(mocks.getObjectBuffer).not.toHaveBeenCalled();
     });
 
     it("explains a missing file", async () => {

@@ -19,11 +19,13 @@ export interface ExtractedText {
 }
 
 /**
- * Word files are zips of XML. Reading 10 MB of XML (roughly 800 full pages)
- * takes about 500 MB of memory, so larger ones are refused.
+ * Word files are zips of XML, which takes far more memory to read than its
+ * size. Measured with this heap: about 1,000 plain pages (8 MB of XML) or 200
+ * pages full of formatting changes. More does not fit next to the API on a
+ * server with 512 MB, where the system would kill everything.
  */
 const DOCX_UNPACKED_BYTES = 20 * 1024 * 1024;
-const DOCX_LIMITS = { heapMb: 512, buffersMb: 300, timeoutMs: 120_000 };
+const DOCX_LIMITS = { heapMb: 224, buffersMb: 200, timeoutMs: 120_000 };
 
 type Failures<Reason extends string> = Record<
   ThreadFailure<Reason>["failure"],
