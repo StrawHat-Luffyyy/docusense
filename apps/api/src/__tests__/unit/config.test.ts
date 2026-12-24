@@ -64,3 +64,21 @@ describe("env", () => {
     ]);
   });
 });
+
+describe("getRedisConnectionOptions", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  // Two environments on one Redis would otherwise take each other's jobs
+  it.each([
+    ["redis://localhost:6379", 0],
+    ["redis://localhost:6379/", 0],
+    ["rediss://user:p%40ss@redis.example.com:6380/3", 3],
+  ])("uses the database number of %s for the queue", async (url, db) => {
+    vi.resetModules();
+    vi.stubEnv("REDIS_URL", url);
+    const { getRedisConnectionOptions, redis } =
+      await import("../../config/redis.js");
+    expect(getRedisConnectionOptions().db).toBe(db);
+    expect(redis.options.db ?? 0).toBe(db);
+  });
+});

@@ -6,7 +6,11 @@ import {
   injectTenantContext,
 } from "../middleware/auth.middleware.js";
 import { rateLimit } from "../middleware/rateLimit.middleware.js";
-import { validateBody, validateUuidParam } from "../middleware/validate.js";
+import {
+  validateBody,
+  validateUuidParam,
+  withoutNul,
+} from "../middleware/validate.js";
 import {
   conversationService,
   MAX_TITLE_LENGTH,
@@ -25,6 +29,7 @@ const writeLimiter = rateLimit({
 const renameSchema = z.object({
   title: z
     .string("Title is required")
+    .overwrite(withoutNul)
     .trim()
     .min(1, "Title is required")
     .max(MAX_TITLE_LENGTH, "Title is too long"),

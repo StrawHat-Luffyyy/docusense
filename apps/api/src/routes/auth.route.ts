@@ -1,5 +1,6 @@
 import express, { Request, Response, NextFunction } from "express";
 import { requireAuth } from "../middleware/auth.middleware.js";
+import { rateLimiters } from "../middleware/rateLimit.middleware.js";
 import { getAuth } from "@clerk/express";
 import { logger } from "../utils/logger.js";
 import {
@@ -12,6 +13,7 @@ export const authRouter = express.Router();
 authRouter.post(
   "/sync",
   requireAuth,
+  rateLimiters.sync,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auth = getAuth(req);

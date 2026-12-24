@@ -96,6 +96,37 @@ describe("Clerk webhook signature", () => {
     expect(noBody.status).toBe(400);
     expect(fake.rows("user")).toHaveLength(1);
   });
+
+  // Prisma reads `{ id: undefined }` as "every row"
+  it.each([
+    ["user.updated", {}],
+    ["user.deleted", {}],
+    ["user.deleted", { id: null }],
+    ["user.deleted", { id: { not: "" } }],
+    ["organization.updated", { name: "Taken over" }],
+    ["organization.deleted", {}],
+    ["organizationMembership.deleted", {}],
+    [
+      "organizationMembership.deleted",
+      { public_user_data: {}, organization: {} },
+    ],
+    [
+      "organizationMembership.deleted",
+      { public_user_data: { user_id: "user_1" }, organization: {} },
+    ],
+  ])("changes nothing for %s without an id: %j", async (type, data) => {
+    fake.seed("organizationMember", {
+      id: "m1",
+      userId: "user_1",
+      organizationId: "tenant-1",
+      role: "ADMIN",
+    });
+    const tables = ["user", "organization", "organizationMember"];
+    const before = structuredClone(tables.map(fake.rows));
+
+    expect((await send(type, data)).status).toBe(500);
+    expect(tables.map(fake.rows)).toEqual(before);
+  });
 });
 
 describe("Clerk webhook events", () => {

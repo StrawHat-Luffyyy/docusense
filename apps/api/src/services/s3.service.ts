@@ -1,5 +1,6 @@
 import {
   S3Client,
+  CopyObjectCommand,
   PutObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -82,6 +83,16 @@ export const s3Service = {
       throw new Error("Failed to download object body from S3");
     }
     return Buffer.from(byteArray);
+  },
+
+  /** Copies inside the bucket, without downloading the file. */
+  async copyObject(from: string, to: string): Promise<void> {
+    const command = new CopyObjectCommand({
+      Bucket: env.AWS_S3_BUCKET,
+      CopySource: encodeURI(`${env.AWS_S3_BUCKET}/${from}`),
+      Key: to,
+    });
+    await s3Client.send(command);
   },
 
   async deleteObject(key: string): Promise<void> {

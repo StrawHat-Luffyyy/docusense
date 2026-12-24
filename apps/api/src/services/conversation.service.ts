@@ -1,6 +1,7 @@
 import { db } from "../config/database.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { AppError } from "../middleware/errorHandler.js";
+import { withoutNul } from "../middleware/validate.js";
 import type { Citation } from "../types/citation.js";
 
 /** A chat belongs to one user within one organization. Every query uses both. */
@@ -181,7 +182,7 @@ export const conversationService = {
           {
             conversationId,
             role: "ASSISTANT",
-            content: answer,
+            content: withoutNul(answer),
             citations: exchange.citations as unknown as Prisma.InputJsonValue,
             createdAt: answeredAt,
           },

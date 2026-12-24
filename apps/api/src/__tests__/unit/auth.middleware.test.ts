@@ -15,6 +15,8 @@ vi.mock("../../config/database.js", () => ({ db: {}, withRetry: vi.fn() }));
 
 const { requireAuth, injectTenantContext, requireRole } =
   await import("../../middleware/auth.middleware.js");
+const { resetMemoryFallbackStore } =
+  await import("../../middleware/rateLimit.middleware.js");
 const { errorHandler } = await import("../../middleware/errorHandler.js");
 
 const app = express();
@@ -34,6 +36,7 @@ app.use(errorHandler);
 describe("auth middleware", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    resetMemoryFallbackStore();
     mocks.auth.mockReturnValue({
       userId: "user_1",
       orgId: "org_1",
@@ -60,6 +63,19 @@ describe("auth middleware", () => {
       role: "MEMBER",
     });
     expect((await request(app).get("/admin")).status).toBe(403);
+  });
+
+  it("limits a user across all workspaces, and nobody else", async () => {
+    for (let i = 0; i < 300; i++) {
+      mocks.auth.mockReturnValue({ userId: "user_1", orgId: `org_${i}` });
+      expect((await request(app).get("/")).status).toBe(200);
+    }
+    const refused = await request(app).get("/");
+    expect(refused.status).toBe(429);
+    expect(refused.body.code).toBe("RATE_LIMITED");
+
+    mocks.auth.mockReturnValue({ userId: "user_2", orgId: "org_1" });
+    expect((await request(app).get("/")).status).toBe(200);
   });
 
   it("does not tell the client why the database failed", async () => {
