@@ -13,7 +13,12 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_ERROR_MESSAGE =
-  "Can't reach the server. Check your connection and try again.";
+  "Can't reach the server. It may be waking up, so try again in a few minutes. If that doesn't help, check your connection.";
+
+/** The request got no answer from the API that the browser could read. */
+export function isUnreachable(error: unknown): boolean {
+  return axios.isAxiosError(error) && !error.response;
+}
 
 /**
  * Reads the message and code from an error body: `{ error: string, code? }`,
@@ -41,8 +46,8 @@ export function getErrorMessage(
   fallback = "Something went wrong. Please try again.",
 ): string {
   if (error instanceof ApiError) return error.message;
-  if (axios.isAxiosError(error)) {
-    if (!error.response) return NETWORK_ERROR_MESSAGE;
+  if (isUnreachable(error)) return NETWORK_ERROR_MESSAGE;
+  if (axios.isAxiosError(error) && error.response) {
     return parseErrorBody(error.response.data).message ?? fallback;
   }
   return fallback;

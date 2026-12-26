@@ -11,6 +11,28 @@ export const apiClient = axios.create({
   },
 });
 
+const WAKE_TIMEOUT_MS = 300_000;
+const WAKE_PAUSE_MS = 15_000;
+
+/**
+ * Waits until the API is up, for up to five minutes. The free host puts it to
+ * sleep when idle. When measured, it often refused requests for about a minute,
+ * then held one open for one to two minutes while the API started. So send a
+ * request without headers, which needs no preflight, and pause if it is refused.
+ */
+export async function wakeApi(): Promise<boolean> {
+  const signal = AbortSignal.timeout(WAKE_TIMEOUT_MS);
+  while (!signal.aborted) {
+    try {
+      await fetch(`${API_BASE_URL}/api/health`, { signal });
+      return true; // any answer that can be read comes from the API
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, WAKE_PAUSE_MS));
+    }
+  }
+  return false;
+}
+
 type TokenGetter = (options?: {
   skipCache?: boolean;
 }) => Promise<string | null>;
@@ -55,8 +77,7 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config as
-      | (InternalAxiosRequestConfig & { isRetry?: boolean })
-      | undefined;
+      (InternalAxiosRequestConfig & { isRetry?: boolean }) | undefined;
     if (error.response?.status === 401 && config && !config.isRetry) {
       const token = await renewToken();
       if (token) {

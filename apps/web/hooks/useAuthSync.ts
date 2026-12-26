@@ -1,6 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@clerk/nextjs";
-import { apiClient } from "@/lib/api/client";
+import { apiClient, wakeApi } from "@/lib/api/client";
+import { isUnreachable } from "@/lib/api/errors";
+
+const sync = () => apiClient.post("/api/auth/sync", {});
 
 /**
  * Makes sure the API knows the signed-in user and the active organization.
@@ -12,11 +15,19 @@ export function useAuthSync() {
   const query = useQuery({
     queryKey: ["authSync", userId, orgId ?? null],
     queryFn: async () => {
-      await apiClient.post("/api/auth/sync", {});
+      try {
+        await sync();
+      } catch (error) {
+        if (!isUnreachable(error) || !(await wakeApi())) throw error;
+        await sync();
+      }
       return true;
     },
     enabled: isLoaded && isSignedIn,
     staleTime: Infinity,
+    // wakeApi has already waited long enough for an API that is unreachable
+    retry: (failures, error) => failures < 1 && !isUnreachable(error),
+    retryDelay: 500,
   });
 
   return {

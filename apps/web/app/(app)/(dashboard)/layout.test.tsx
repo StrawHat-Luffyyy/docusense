@@ -39,7 +39,10 @@ beforeEach(() => {
   auth.orgId = "org_a";
   routes = fakeApi({ [SYNC]: () => ({}) });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 test("a failed sync shows an error that can be retried", async () => {
   routes[SYNC] = () => ({ status: 500, data: { error: "Sync failed" } });
@@ -63,6 +66,7 @@ test("a background refetch keeps the page, even when it fails", async () => {
   await waitFor(() => expect(client.isFetching()).toBe(1));
   expect(screen.getByText("The page")).toBeInTheDocument();
 
+  routes[SYNC] = () => ({ status: 500 }); // the retry
   await act(async () => fail());
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.getByText("The page")).toBeInTheDocument();
@@ -94,14 +98,77 @@ test("someone whose workspace does not open can still sign out", async () => {
   expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
 });
 
+/** The host holds a request to a sleeping API open until the API is up. */
+function sleepingApi() {
+  const { [SYNC]: awake } = routes;
+  delete routes[SYNC]; // unreachable
+  let wake = () => {};
+  const fetchMock = vi.fn(
+    (_url: string, { signal }: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+        wake = () => {
+          routes[SYNC] = awake;
+          resolve(new Response());
+        };
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return { fetchMock, wake: () => wake() };
+}
+
+test("a sleeping server is woken with one plain request", async () => {
+  vi.useFakeTimers();
+  const { fetchMock, wake } = sleepingApi();
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(110_000));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("waking it up");
+  expect(fetchMock).toHaveBeenCalledOnce();
+  // Headers would cause a preflight, which the host may refuse
+  expect(fetchMock.mock.calls[0][1]).not.toHaveProperty("headers");
+
+  await act(async () => wake());
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText("The page")).toBeInTheDocument();
+});
+
+test("a refused wake-up is repeated after a pause", async () => {
+  vi.useFakeTimers();
+  const { fetchMock, wake } = sleepingApi();
+  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(14_000));
+  expect(fetchMock).toHaveBeenCalledOnce();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+
+  await act(async () => wake());
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(screen.getByText("The page")).toBeInTheDocument();
+});
+
+test("a server that never answers shows an error in the end", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("timeout")), ms);
+    return controller.signal;
+  });
+  sleepingApi();
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(320_000));
+  expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the server");
+});
+
 test("a slow sync says that the server may be waking up", async () => {
   vi.useFakeTimers();
   routes[SYNC] = () => new Promise(() => {});
   renderLayout();
   await act(() => vi.advanceTimersByTimeAsync(4000));
-  expect(screen.getByRole("status")).not.toHaveTextContent("a minute");
+  expect(screen.getByRole("status")).not.toHaveTextContent("a few minutes");
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(screen.getByRole("status")).toHaveTextContent(
-    "waking it up can take a minute",
+    "waking it up can take a few minutes",
   );
 });

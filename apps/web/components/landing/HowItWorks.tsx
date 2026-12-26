@@ -11,15 +11,29 @@ const STEPS = [
   {
     title: "It starts with a page",
     text: "DocuSense reads your file page by page, so it always knows which page a sentence is on.",
-    figure: <PageSheet page={5} sizes="24rem" className="max-w-sm" />,
+    figure: (
+      <PageSheet
+        page={5}
+        sizes="(min-width: 1600px) 36rem, 24rem"
+        className="max-w-sm"
+      />
+    ),
   },
   {
     title: "Pages become passages",
     text: "Each passage repeats the end of the one before it. A thought that crosses a cut stays whole in one of them.",
     figure: (
       <div className="grid max-w-md gap-3">
-        <Passage index={7} sizes="24rem" className="mr-10" />
-        <Passage index={8} sizes="24rem" className="ml-10" />
+        <Passage
+          index={7}
+          sizes="(min-width: 1600px) 36rem, 24rem"
+          className="mr-10"
+        />
+        <Passage
+          index={8}
+          sizes="(min-width: 1600px) 36rem, 24rem"
+          className="ml-10"
+        />
       </div>
     ),
   },
@@ -56,7 +70,7 @@ const STEPS = [
       <PageSheet
         page={CHUNK_SIZE.page}
         marks={CHUNK_SIZE.marks}
-        sizes="24rem"
+        sizes="(min-width: 1600px) 36rem, 24rem"
         className="max-w-sm"
       />
     ),
