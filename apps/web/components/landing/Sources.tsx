@@ -67,7 +67,7 @@ export function Sources() {
                   ? `Page ${demo.page} of ${DEMO_FILE}, with the cited lines marked`
                   : `Page ${demo.page} of ${DEMO_FILE}, with nothing marked`
               }
-              sizes="(min-width: 1024px) 32rem, 100vw"
+              sizes="(min-width: 1600px) 48rem, (min-width: 1024px) 32rem, 100vw"
               className={`border-0 ${demo === UPLOAD_LINK ? "-translate-y-[28%]" : ""}`}
             />
           </div>

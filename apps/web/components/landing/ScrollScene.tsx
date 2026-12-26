@@ -30,6 +30,8 @@ const COLUMNS = [
   [12, 13, 14, 15],
   [16, 17, 18, 19],
 ];
+/* Everything is up to 1.5 times as large on a big screen, see globals.css */
+const PAGE_SIZES = "(min-width: 1600px) 48rem, 32rem";
 const SCALE = 0.39;
 const GAP = 2.6;
 
@@ -137,7 +139,7 @@ function Tile({
         zIndex: isCited ? 1 : undefined,
       }}
     >
-      <PassageImage index={index} sizes={isOnPage ? "32rem" : "13rem"} />
+      <PassageImage index={index} sizes={isOnPage ? PAGE_SIZES : "13rem"} />
       {rank >= 0 && (
         <m.span
           style={{ opacity: rankOpacity }}
@@ -287,7 +289,7 @@ export function ScrollScene({
                 }}
                 className="absolute top-0"
               >
-                <PageSheet page={CHUNK_SIZE.page} sizes="32rem">
+                <PageSheet page={CHUNK_SIZE.page} sizes={PAGE_SIZES}>
                   {CHUNK_SIZE.marks.map((_, i) => (
                     <PageMark key={i} progress={progress} index={i} />
                   ))}

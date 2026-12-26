@@ -106,6 +106,13 @@
 }
 
 @layer base {
+  /* Every size here is in rem, so this one value scales all pages. It stays at
+     100% up to 1600px wide, is 18px at 1920 and 22px at 2560, and stops at 24px.
+     2vh keeps a wide but low window at least 50rem high. */
+  html {
+    font-size: clamp(100%, min(100% + (100vw - 1600px) * 0.00625, 2vh), 150%);
+  }
+
   * {
     border-color: var(--border);
   }
