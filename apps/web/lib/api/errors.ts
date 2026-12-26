@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 export const NETWORK_ERROR_MESSAGE =
-  "Can't reach the server. It may be waking up, so try again in a minute. If that doesn't help, check your connection.";
+  "Can't reach the server. It may be waking up, so try again in a few minutes. If that doesn't help, check your connection.";
 
 /** The request got no answer from the API that the browser could read. */
 export function isUnreachable(error: unknown): boolean {

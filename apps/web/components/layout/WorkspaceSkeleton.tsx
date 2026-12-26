@@ -57,7 +57,7 @@ function SyncMessage() {
       {isSlow && (
         <p className="mt-1">
           Still working on it. If the server was asleep, waking it up can take a
-          minute.
+          few minutes.
         </p>
       )}
     </div>
