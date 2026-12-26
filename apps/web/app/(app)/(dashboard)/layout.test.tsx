@@ -63,6 +63,7 @@ test("a background refetch keeps the page, even when it fails", async () => {
   await waitFor(() => expect(client.isFetching()).toBe(1));
   expect(screen.getByText("The page")).toBeInTheDocument();
 
+  routes[SYNC] = () => ({ status: 500 }); // the retry
   await act(async () => fail());
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.getByText("The page")).toBeInTheDocument();
@@ -92,6 +93,28 @@ test("someone whose workspace does not open can still sign out", async () => {
   renderLayout();
   await screen.findByRole("alert");
   expect(screen.getByRole("button", { name: "Account" })).toBeInTheDocument();
+});
+
+test("a server that is asleep is asked again until it answers", async () => {
+  vi.useFakeTimers();
+  const { [SYNC]: awake } = routes;
+  delete routes[SYNC]; // unreachable
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("waking it up");
+
+  routes[SYNC] = awake;
+  await act(() => vi.advanceTimersByTimeAsync(6000));
+  expect(screen.getByText("The page")).toBeInTheDocument();
+});
+
+test("a server that never answers shows an error in the end", async () => {
+  vi.useFakeTimers();
+  delete routes[SYNC];
+  renderLayout();
+  await act(() => vi.advanceTimersByTimeAsync(125_000));
+  expect(screen.getByRole("alert")).toHaveTextContent("Can't reach the server");
 });
 
 test("a slow sync says that the server may be waking up", async () => {
