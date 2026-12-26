@@ -1,5 +1,9 @@
 import { ApiError } from "@google/genai";
 
+/** Overloaded, or our quota for this model is used up. Another may still work. */
+export const isOverloaded = (error: unknown) =>
+  error instanceof ApiError && [429, 503, 529].includes(error.status);
+
 const DEFAULT_WAIT_MS = 30_000;
 const MAX_WAIT_MS = 90_000;
 

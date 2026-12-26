@@ -1,7 +1,6 @@
 import express, { Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { getAuth } from "@clerk/express";
-import { ApiError } from "@google/genai";
 import { z } from "zod";
 import {
   requireAuth,
@@ -18,6 +17,7 @@ import { conversationService } from "../services/conversation.service.js";
 import { usageService } from "../services/usage.service.js";
 import { aiConfig } from "../config/ai.js";
 import type { RetrievedChunk } from "../types/citation.js";
+import { isOverloaded } from "../utils/gemini-quota.js";
 import { logger } from "../utils/logger.js";
 
 export const chatRouter = express.Router();
@@ -44,7 +44,7 @@ function describeError(error: unknown) {
       error: "The AI did not return an answer. Try rephrasing your question.",
     };
   }
-  if (error instanceof ApiError && [429, 503].includes(error.status)) {
+  if (isOverloaded(error)) {
     return {
       status: 503,
       code: "AI_OVERLOADED",
@@ -141,10 +141,11 @@ chatRouter.post(
     };
 
     let answer = "";
+    let answerModel: string = aiConfig.chatModel;
     let chunks: RetrievedChunk[] = [];
     let failure: unknown;
     const sendText = (text: string) => {
-      if (!answer) send({ conversationId });
+      if (!res.headersSent) send({ conversationId });
       answer += text;
       send({ text });
     };
@@ -170,15 +171,21 @@ chatRouter.post(
       if (chunks.length === 0) {
         sendText(scope.length > 0 ? NOTHING_FOUND_IN_SCOPE : NOTHING_FOUND);
       } else {
-        const stream = await chatService.streamAnswer(
+        const stream = chatService.streamAnswer(
           chunks,
           message,
           disconnected.signal,
           history,
         );
-        for await (const { text } of stream) {
+        for await (const { model, text } of stream) {
           disconnected.signal.throwIfAborted();
-          if (text) sendText(text);
+          // The backup starts over. Until then the reader keeps what there is
+          if (answer && model !== answerModel) {
+            answer = "";
+            send({ restart: true });
+          }
+          answerModel = model;
+          sendText(text);
         }
         if (!answer) throw new NoAnswerError();
       }
@@ -199,7 +206,7 @@ chatRouter.post(
           avgConfidence: Math.round(avgConfidence * 1000) / 1000,
           citationCount: citations.length,
           embeddingModel: aiConfig.embeddingModel,
-          llmModel: aiConfig.chatModel,
+          llmModel: answerModel,
         },
       });
     } catch (error) {

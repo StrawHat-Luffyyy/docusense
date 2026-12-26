@@ -158,6 +158,18 @@ describe("failures", () => {
     expect(sentBody(1).message).toBe("Why?");
   });
 
+  test("an answer that starts over replaces the text so far", async () => {
+    const { answer } = await ask();
+    await act(async () => push('{"text":"Half of the first"}'));
+    await act(async () => push('{"restart":true}'));
+    expect(answer()).toMatchObject({ content: "", status: "streaming" });
+    await act(async () => {
+      push('{"text":"Whole"}');
+      push("[DONE]");
+    });
+    expect(answer()).toMatchObject({ content: "Whole", status: "done" });
+  });
+
   test("retrying an answer without text replaces it", async () => {
     fetchMock.mockResolvedValueOnce(
       Response.json({ error: "Busy", code: "AI_OVERLOADED" }, { status: 503 }),

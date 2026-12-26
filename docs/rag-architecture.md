@@ -44,11 +44,14 @@ flowchart LR
 
 Model names and the vector size are set in one place, `apps/api/src/config/ai.ts`, from environment variables:
 
-| Variable                 | Default                 |
-| ------------------------ | ----------------------- |
-| `GEMINI_CHAT_MODEL`      | `gemini-3.5-flash-lite` |
-| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001`  |
-| `EMBEDDING_DIMENSIONS`   | `768`                   |
+| Variable                   | Default                 |
+| -------------------------- | ----------------------- |
+| `GEMINI_CHAT_MODEL`        | `gemini-3.5-flash-lite` |
+| `GEMINI_CHAT_BACKUP_MODEL` | `gemini-3.1-flash-lite` |
+| `GEMINI_EMBEDDING_MODEL`   | `gemini-embedding-001`  |
+| `EMBEDDING_DIMENSIONS`     | `768`                   |
+
+The backup answers when the chat model is overloaded or its quota is used up. Embeddings have no backup, because vectors of different models cannot be compared.
 
 ## Ingestion
 
@@ -188,6 +191,8 @@ Every event is one `data:` line. They arrive in this order:
 | Metadata     | `{"metadata": {...}}`       |
 | End          | `[DONE]`                    |
 
+When the chat model is overloaded halfway through an answer, `{"restart": true}` comes between two text events. The backup model then writes the whole answer again, so the text before it has to be dropped.
+
 Errors look like `{"error": "...", "code": "..."}`. Before the first event they are a normal JSON response with a matching HTTP status. After it they are the last event, and `[DONE]` is not sent.
 
 | Code                | Status | Meaning                                  |
@@ -196,7 +201,7 @@ Errors look like `{"error": "...", "code": "..."}`. Before the first event they 
 | `SCOPE_UNAVAILABLE` | 409    | No chosen document can be searched       |
 | `QUERY_LIMIT`       | 429    | The monthly limit is used up             |
 | `USAGE_UNAVAILABLE` | 503    | The limit could not be checked           |
-| `AI_OVERLOADED`     | 503    | Gemini is overloaded or rate limiting us |
+| `AI_OVERLOADED`     | 503    | The backup model is overloaded as well   |
 | `NO_ANSWER`         | 502    | The model returned nothing, e.g. blocked |
 | `CHAT_FAILED`       | 500    | Anything else                            |
 
