@@ -43,6 +43,7 @@ describe("parseChatEvent", () => {
   test.each([
     ['{"conversationId":"c1"}', { type: "conversation", id: "c1" }],
     ['{"text":"Hi"}', { type: "text", text: "Hi" }],
+    ['{"restart":true}', { type: "restart" }],
     ['{"citations":[]}', { type: "citations", citations: [] }],
     ['{"metadata":{"a":1}}', { type: "metadata", metadata: { a: 1 } }],
     [
@@ -65,13 +66,16 @@ describe("readChatEvents", () => {
     { type: "done" },
   ];
 
-  test.each(["\n", "\r\n"])("survives a cut after every byte (%j)", async (nl) => {
-    const bytes = encode(
-      `data: {"text":"Prix: 5 €"}${nl}${nl}data: {"citations":[]}${nl}${nl}data: [DONE]${nl}${nl}`,
-    );
-    const chunks = Array.from(bytes, (byte) => new Uint8Array([byte]));
-    expect(await readAll(streamOf(...chunks))).toEqual(expected);
-  });
+  test.each(["\n", "\r\n"])(
+    "survives a cut after every byte (%j)",
+    async (nl) => {
+      const bytes = encode(
+        `data: {"text":"Prix: 5 €"}${nl}${nl}data: {"citations":[]}${nl}${nl}data: [DONE]${nl}${nl}`,
+      );
+      const chunks = Array.from(bytes, (byte) => new Uint8Array([byte]));
+      expect(await readAll(streamOf(...chunks))).toEqual(expected);
+    },
+  );
 
   test("reads a last event that has no closing blank line", async () => {
     const body = streamOf(encode('data: {"text":"a"}\n\ndata: [DONE]'));

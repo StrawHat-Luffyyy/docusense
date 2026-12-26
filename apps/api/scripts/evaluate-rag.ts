@@ -107,13 +107,17 @@ async function ask(
   chunks: RetrievedChunk[],
   question: string,
 ): Promise<string> {
-  const stream = await chatService.streamAnswer(
+  const stream = chatService.streamAnswer(
     chunks,
     question,
     AbortSignal.timeout(120_000),
   );
   let answer = "";
-  for await (const { text } of stream) answer += text ?? "";
+  let answerModel = "";
+  for await (const { model, text } of stream) {
+    answer = model === answerModel ? answer + text : text;
+    answerModel = model;
+  }
   return answer.trim();
 }
 

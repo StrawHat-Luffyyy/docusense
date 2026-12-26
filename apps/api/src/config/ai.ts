@@ -8,6 +8,10 @@ import { env } from "./env.js";
  */
 export const aiConfig = {
   chatModel: env.GEMINI_CHAT_MODEL,
+  /** In the order they are tried. Each has its own quota at Google. */
+  chatModels: [env.GEMINI_CHAT_MODEL, env.GEMINI_CHAT_BACKUP_MODEL].filter(
+    Boolean,
+  ),
   embeddingModel: env.GEMINI_EMBEDDING_MODEL,
   embeddingDimensions: env.EMBEDDING_DIMENSIONS,
 } as const;

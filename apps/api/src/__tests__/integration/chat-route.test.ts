@@ -382,6 +382,9 @@ describe("POST /api/chat", () => {
 
     it("ends a broken stream with an error event, no [DONE] and no refund", async () => {
       modelAnswers("The limit ", overloaded);
+      const breaksOff = generate.getMockImplementation()!;
+      // And the backup does not even start
+      generate.mockRejectedValue(overloaded).mockImplementationOnce(breaksOff);
 
       const events = parseEvents((await ask()).text);
 
@@ -401,6 +404,87 @@ describe("POST /api/chat", () => {
       expect(res.status).toBe(502);
       expect(res.body.code).toBe("NO_ANSWER");
       expect(questionsUsed()).toEqual([0, 0]);
+    });
+  });
+
+  describe("backup model", () => {
+    const overloaded = new ApiError({ status: 503, message: "overloaded" });
+    const [first, backup] = aiConfig.chatModels;
+    const askedModels = () => generate.mock.calls.map(([{ model }]) => model);
+
+    /** Makes each model answer with its own pieces */
+    function modelsAnswer(answers: Record<string, (string | Error)[]>) {
+      generate.mockImplementation(async ({ model }) =>
+        (async function* () {
+          for (const piece of answers[model]) {
+            if (piece instanceof Error) throw piece;
+            yield { text: piece } as any;
+          }
+        })(),
+      );
+    }
+
+    it("answers when the first model is overloaded", async () => {
+      modelsAnswer({ [first]: [overloaded], [backup]: ["It is 50 MB [1]."] });
+
+      const events = parseEvents((await ask()).text);
+
+      expect(askedModels()).toEqual([first, backup]);
+      expect(events.slice(0, 2)).toEqual([
+        { conversationId },
+        { text: "It is 50 MB [1]." },
+      ]);
+      expect(events[3].metadata.llmModel).toBe(backup);
+      expect(events.at(-1)).toBe("[DONE]");
+      expect(questionsUsed()).toEqual([1, 1]);
+    });
+
+    it("starts over when the first model breaks off, and saves only the new answer", async () => {
+      modelsAnswer({
+        [first]: ["The limit ", overloaded],
+        [backup]: ["It is ", "50 MB [1]."],
+      });
+
+      const events = parseEvents((await ask()).text);
+
+      expect(events.slice(0, 5)).toEqual([
+        { conversationId },
+        { text: "The limit " },
+        { restart: true },
+        { text: "It is " },
+        { text: "50 MB [1]." },
+      ]);
+      expect(events.at(-1)).toBe("[DONE]");
+      expect(savedMessages()).toEqual([
+        ["USER", "What is the limit?"],
+        ["ASSISTANT", "It is 50 MB [1]."],
+      ]);
+    });
+
+    it("is not used for other errors", async () => {
+      modelsAnswer({
+        [first]: [new ApiError({ status: 400, message: "bad request" })],
+      });
+
+      expect((await ask()).body.code).toBe("CHAT_FAILED");
+      expect(askedModels()).toEqual([first]);
+    });
+
+    it("also rewrites a follow-up", async () => {
+      const [{ conversationId: id }] = parseEvents((await ask()).text);
+      rewrite
+        .mockRejectedValueOnce(overloaded)
+        .mockResolvedValueOnce({ text: "Backup question?" } as any);
+
+      await ask({ message: "And for PDFs?", conversationId: id });
+
+      expect(rewrite.mock.calls.map(([{ model }]) => model)).toEqual([
+        first,
+        backup,
+      ]);
+      expect(JSON.stringify(embedContent.mock.lastCall)).toContain(
+        "Backup question?",
+      );
     });
   });
 

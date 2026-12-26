@@ -67,7 +67,7 @@ vi.mock("../../config/ai.js", () => {
     text: JSON.stringify([contents, config.systemInstruction]),
   });
   return {
-    aiConfig: { embeddingDimensions: 1 },
+    aiConfig: { embeddingDimensions: 1, chatModels: ["parrot"] },
     genAI: {
       models: {
         embedContent: async ({ contents }: any) => ({

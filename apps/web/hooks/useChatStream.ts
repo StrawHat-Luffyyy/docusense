@@ -123,6 +123,9 @@ export function useChatStream({
           } else if (event.type === "text") {
             content += event.text;
             update({ content });
+          } else if (event.type === "restart") {
+            content = "";
+            update({ content });
           } else if (event.type === "citations") {
             update({ citations: event.citations });
           } else if (event.type === "metadata") {

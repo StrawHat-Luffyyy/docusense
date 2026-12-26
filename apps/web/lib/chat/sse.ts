@@ -4,6 +4,8 @@ import type { Citation, RetrievalMetadata } from "@/lib/types";
 export type ChatEvent =
   | { type: "conversation"; id: string }
   | { type: "text"; text: string }
+  /** The answer starts over: forget the text so far */
+  | { type: "restart" }
   | { type: "citations"; citations: Citation[] }
   | { type: "metadata"; metadata: RetrievalMetadata }
   | { type: "error"; message: string; code?: string }
@@ -43,7 +45,7 @@ export function parseChatEvent(data: string): ChatEvent | null {
   }
   if (typeof payload !== "object" || payload === null) return null;
 
-  const { conversationId, text, citations, metadata, error, code } =
+  const { conversationId, text, restart, citations, metadata, error, code } =
     payload as Record<string, unknown>;
   if (error) {
     return {
@@ -59,6 +61,7 @@ export function parseChatEvent(data: string): ChatEvent | null {
     return { type: "conversation", id: conversationId };
   }
   if (typeof text === "string") return { type: "text", text };
+  if (restart === true) return { type: "restart" };
   if (Array.isArray(citations)) return { type: "citations", citations };
   if (typeof metadata === "object" && metadata !== null) {
     return { type: "metadata", metadata: metadata as RetrievalMetadata };

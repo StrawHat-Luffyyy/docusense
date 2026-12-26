@@ -5,7 +5,10 @@ dotenv.config();
 
 /** Treats an empty variable, as compose files often pass, as unset. */
 const optional = <T extends z.ZodType>(schema: T) =>
-  z.preprocess((value) => (value === "" ? undefined : value), schema.optional());
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    schema.optional(),
+  );
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -41,6 +44,8 @@ const envSchema = z.object({
   //Gemini && Pinecone
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  /** Answers when the chat model is overloaded. Empty means no backup */
+  GEMINI_CHAT_BACKUP_MODEL: z.string().default("gemini-3.1-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-001"),
   // Must equal the dimension of the Pinecone index
   EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(768),
