@@ -32,3 +32,8 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    # Node 26 images have no Corepack, which both Dockerfiles use to get pnpm.
+    # Remove this rule when moving the Dockerfiles and CI to a new Node version.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
